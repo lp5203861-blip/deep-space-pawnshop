@@ -1,0 +1,63 @@
+# Deep Space Pawnshop — Smuggler's Bay Hidden Contraband Vault (走私者暗格)
+units("mm")
+
+# 1. Hollow armored vault chassis with recessed floor lip & mounting flange
+vault_hull = box(240, 170, 92, z0=0)
+  | bevel("vertical", 8, segs=2)
+  | shell(10, open_top=true)
+  | mat("armored_steel", color=(0.17, 0.16, 0.15), metallic=0.84, roughness=0.44)
+
+# Top flush mounting flange frame (fits under pawnshop counter floorboard)
+flange_rim = box(270, 200, 10, z0=82)
+  | bevel("vertical", 8, segs=2)
+  | cut(box(220, 150, 24, at=(0, 0, 87)))
+  | cut(cyl(4.5, 16, at=[(-122, -84, 87), (122, -84, 87), (-122, 84, 87), (122, 84, 87), (0, -84, 87), (0, 84, 87)]))
+  | mat("flange_plate", color=(0.30, 0.27, 0.23), metallic=0.80, roughness=0.42)
+
+# 2. Internal magnetic shielding divider wall (splits into 2 contraband bays)
+inner_divider = box(8, 148, 66, z0=10, at=(10, 0, 0))
+  | mat("shield_wall", color=(0.24, 0.23, 0.22), metallic=0.78, roughness=0.45)
+
+# 3. Hinged false-floor camouflage lid propped UPWARDS & OPEN at rear hinge (+105 deg)
+hidden_lid = box(222, 152, 10, at=(0, -76, 5))
+  | bevel("all", 2, segs=1)
+  | rot(-105, 0, 0)
+  | move(0, 82, 92)
+  | mat("camo_floor_lid", color=(0.32, 0.28, 0.23), metallic=0.65, roughness=0.52)
+
+# Dual rear brass hinge knuckles
+hinges = cyl(7, 36, axis="x", at=(-68, 82, 94))
+  | add(cyl(7, 36, axis="x", at=(68, 82, 94)))
+  | mat("brass_hinges", color=(0.78, 0.58, 0.22), metallic=0.88, roughness=0.28)
+
+# 4. Stashed Contraband Props Inside Bay:
+# Left bay: Sealed Bio-Stim Canisters (Dream Dust vials)
+contraband_vials = cyl(14, 54, at=(-74, -22, 37))
+  | add(cyl(14, 54, at=(-38, -22, 37)))
+  | add(cyl(14, 54, at=(-56, 18, 37)))
+  | bevel("top_rim", 2, segs=1)
+  | mat("dream_dust_amber", color=(0.90, 0.44, 0.16), metallic=0.25, roughness=0.22)
+
+vial_caps = cyl(10, 10, at=(-74, -22, 69))
+  | add(cyl(10, 10, at=(-38, -22, 69)))
+  | add(cyl(10, 10, at=(-56, 18, 69)))
+  | mat("vial_cap_steel", color=(0.64, 0.66, 0.68), metallic=0.90, roughness=0.25)
+
+# Right bay: Encrypted Security Terminal / Crypto Desequencer Slab
+crypto_slab = box(78, 96, 26, z0=10, at=(64, 0, 0))
+  | bevel("all", 3, segs=1)
+  | mat("crypto_chassis", color=(0.14, 0.22, 0.26), metallic=0.75, roughness=0.35)
+
+crypto_screen = box(54, 42, 4, z0=36, at=(64, 14, 0))
+  | mat("screen_teal", color=(0.22, 0.80, 0.68), metallic=0.10, roughness=0.15)
+
+# 5. Front hidden keypad / electromagnetic lock latch
+lock_module = box(58, 16, 24, at=(0, -90, 62))
+  | bevel("all", 2, segs=1)
+  | mat("lock_housing", color=(0.14, 0.14, 0.15), metallic=0.85, roughness=0.38)
+
+lock_led = box(14, 4, 6, at=(0, -98, 66))
+  | mat("lock_crimson", color=(0.88, 0.22, 0.18), metallic=0.10, roughness=0.20)
+
+assert grounded(vault_hull, 0), "Smuggler vault must rest flush at Z=0"
+assert clearance(contraband_vials, crypto_slab) > 10, "Left and right bay props must not intersect"

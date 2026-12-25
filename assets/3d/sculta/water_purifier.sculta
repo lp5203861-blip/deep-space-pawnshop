@@ -1,0 +1,67 @@
+# Deep Space Pawnshop — Multi-Stage Water Purifier (多级净水器)
+units("mm")
+
+# 1. Heavy steel floor base plate with corner anchor holes
+base_skid = box(240, 140, 18, z0=0)
+  | bevel("vertical", 10, segs=2)
+  | bevel("top_rim", 2.5, segs=1)
+  | cut(cyl(5, 22, at=[(-104, -54, 9), (104, -54, 9), (-104, 54, 9), (104, 54, 9)]))
+  | mat("heavy_chassis", color=(0.18, 0.17, 0.16), metallic=0.82, roughness=0.48)
+
+# 2. Stage-1 Raw Intake Tank (rusted industrial cylinder on left)
+intake_tank = cyl(46, 210, segs=32, at=(-58, 0, 123))
+  | bevel("top_rim", 5, segs=2)
+  | add(pipe(50, 45, 10, at=(-58, 0, 62)))
+  | add(pipe(50, 45, 10, at=(-58, 0, 178)))
+  | mat("rusted_steel", color=(0.50, 0.29, 0.18), metallic=0.72, roughness=0.56)
+
+# 3. Stage-2 Pure Water Filtration Chamber (oxidized teal cylinder on right)
+pure_tank = cyl(42, 230, segs=32, at=(58, 0, 133))
+  | bevel("top_rim", 4, segs=2)
+  | mat("pure_water_glass", color=(0.24, 0.74, 0.65), metallic=0.18, roughness=0.14)
+
+# Reinforced steel cage rings around pure chamber
+pure_cage = pipe(47, 42, 12, at=(58, 0, 44))
+  | add(pipe(47, 42, 12, at=(58, 0, 130)))
+  | add(pipe(47, 42, 12, at=(58, 0, 218)))
+  | add(box(6, 6, 214, at=(58, -44, 131)))
+  | add(box(6, 6, 214, at=(58, 44, 131)))
+  | mat("brushed_frame", color=(0.36, 0.35, 0.33), metallic=0.88, roughness=0.32)
+
+# 4. Full 0..180 overhead copper transfer pipe bridging left intake tank -> manifold -> right pure tank
+transfer_pipe = arc_tube(center=(0, 0, 222), rx=58, rz=38, start=0, end=180, r=9.5)
+  | mat("copper_pipe", color=(0.78, 0.46, 0.22), metallic=0.92, roughness=0.25)
+
+manifold_block = box(54, 44, 34, at=(0, 0, 258))
+  | bevel("all", 3, segs=1)
+  | mat("cast_iron", color=(0.24, 0.24, 0.25), metallic=0.80, roughness=0.45)
+
+# 5. Front pressure gauge housing & dial
+gauge_housing = cyl(19, 14, segs=24, axis="y", at=(0, -24, 258))
+  | mat("brass_bezel", color=(0.84, 0.64, 0.24), metallic=0.90, roughness=0.24)
+
+gauge_dial = cyl(15, 4, segs=24, axis="y", at=(0, -30, 258))
+  | mat("dial_face", color=(0.88, 0.84, 0.74), metallic=0.05, roughness=0.55)
+
+# 6. Crimson shut-off valve handwheel on top of manifold
+valve_stem = cyl(4.5, 22, at=(0, 0, 286))
+  | mat("valve_stem", color=(0.55, 0.55, 0.54), metallic=0.90, roughness=0.28)
+
+valve_wheel = torus(24, 4, segs=28, rings=14, at=(0, 0, 297))
+  | add(cyl(3, 46, axis="x", at=(0, 0, 297)))
+  | add(cyl(3, 46, axis="y", at=(0, 0, 297)))
+  | mat("crimson_valve", color=(0.78, 0.20, 0.16), metallic=0.35, roughness=0.40)
+
+# 7. Front purity control box + status indicator LED & output spigot
+control_box = box(46, 30, 72, at=(0, -34, 98))
+  | bevel("vertical", 3, segs=1)
+  | mat("control_panel", color=(0.20, 0.21, 0.22), metallic=0.65, roughness=0.45)
+
+control_screen = box(30, 4, 22, at=(0, -49, 114))
+  | mat("purity_screen", color=(0.24, 0.80, 0.68), metallic=0.10, roughness=0.16)
+
+spigot = tube([(58, -42, 60), (58, -68, 60), (58, -68, 42)], r=6)
+  | mat("chrome_spigot", color=(0.74, 0.76, 0.78), metallic=0.94, roughness=0.18)
+
+assert grounded(base_skid, 0), "Purifier skid must sit on ground"
+assert clearance(intake_tank, pure_tank) > 10, "Dual tanks must maintain ventilation clearance"

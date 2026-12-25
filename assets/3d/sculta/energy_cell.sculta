@@ -1,0 +1,62 @@
+# Deep Space Pawnshop — Industrial Energy Cell (能量电池)
+# Unit: millimetres (exported to metres in .glb automatically)
+units("mm")
+
+# 1. Armored main cell core with chamfered vertical edges, front charge recess & shallow cooling grooves
+_core_raw = box(86, 60, 148, z0=10)
+  | bevel("vertical", 6, segs=2)
+  | cut(box(18, 12, 86, at=(0, -28, 84)))
+  | cut(box(76, 6, 5, at=(0, -30, 52)))
+  | cut(box(76, 6, 5, at=(0, -30, 84)))
+  | cut(box(76, 6, 5, at=(0, -30, 116)))
+  | cut(box(76, 6, 5, at=(0, 30, 52)))
+  | cut(box(76, 6, 5, at=(0, 30, 84)))
+  | cut(box(76, 6, 5, at=(0, 30, 116)))
+
+cell_body = _core_raw
+  | mat("gunmetal_core", color=(0.18, 0.19, 0.21), metallic=0.82, roughness=0.40)
+
+# 2. Heavy rubberized bottom & amber industrial top shock caps
+bottom_cap = box(96, 68, 18, z0=0)
+  | bevel("vertical", 7, segs=2)
+  | bevel("bottom_rim", 3, segs=1)
+  | mat("rubber_bumper", color=(0.12, 0.11, 0.11), metallic=0.18, roughness=0.76)
+
+top_cap = box(96, 68, 18, z0=152)
+  | bevel("vertical", 7, segs=2)
+  | bevel("top_rim", 3, segs=1)
+  | cut(cyl(9, 12, at=(-22, -6, 166)))
+  | cut(cyl(9, 12, at=(22, -6, 166)))
+  | mat("hazard_amber_cap", color=(0.82, 0.54, 0.16), metallic=0.45, roughness=0.36)
+
+# 3. Side protective brushed-steel bumper rails
+side_rails = box(8, 18, 136, at=(-46, 0, 85))
+  | add(box(8, 18, 136, at=(46, 0, 85)))
+  | bevel("all", 2, segs=1)
+  | mat("brushed_steel", color=(0.48, 0.46, 0.43), metallic=0.88, roughness=0.28)
+
+# 4. Illuminated charge-bar segments (3 teal + 1 amber reserve)
+charge_leds_high = box(12, 4, 15, at=(0, -27, 112))
+  | add(box(12, 4, 15, at=(0, -27, 92)))
+  | add(box(12, 4, 15, at=(0, -27, 72)))
+  | mat("teal_phosphor", color=(0.22, 0.80, 0.68), metallic=0.10, roughness=0.18)
+
+charge_led_low = box(12, 4, 15, at=(0, -27, 52))
+  | mat("amber_phosphor", color=(0.94, 0.66, 0.18), metallic=0.10, roughness=0.18)
+
+# 5. Dual copper positive/negative terminals + ceramic collar rings (front-biased)
+terminal_collars = pipe(11, 7, 8, at=(-22, -6, 174))
+  | add(pipe(11, 7, 8, at=(22, -6, 174)))
+  | mat("ceramic_ring", color=(0.76, 0.71, 0.62), metallic=0.05, roughness=0.62)
+
+terminals = cyl(6.5, 22, at=(-22, -6, 179))
+  | add(cyl(6.5, 22, at=(22, -6, 179)))
+  | bevel("top_rim", 1.5, segs=1)
+  | mat("oxidized_copper", color=(0.82, 0.45, 0.20), metallic=0.94, roughness=0.22)
+
+# 6. Full symmetric top carry handle arch (offset slightly to rear y=+16 so it clears terminals)
+handle_arch = arc_tube(center=(0, 16, 169), rx=34, rz=26, start=0, end=180, r=4.2)
+  | mat("steel_handle", color=(0.40, 0.39, 0.37), metallic=0.86, roughness=0.32)
+
+# Spatial contract: battery rests flush on Z=0
+assert grounded(bottom_cap, 0), "Energy cell base must rest on ground"

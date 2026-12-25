@@ -12,6 +12,7 @@
     "rea:verify": "node scripts/verify.mjs",
     "rea:break-test": "node scripts/verify.mjs --break-test",
     "rea:bundle": "vite build && node scripts/bundle.mjs",
+    "assets:3d": "node scripts/build-3d-assets.mjs",
     "test": "node scripts/verify.mjs && node scripts/verify.mjs --break-test"
   },
   "devDependencies": {

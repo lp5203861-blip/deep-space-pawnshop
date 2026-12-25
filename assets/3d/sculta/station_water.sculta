@@ -1,0 +1,32 @@
+# Deep Space Pawnshop — Station Water Canister (空间站净水瓶)
+units("mm")
+
+# 1. Hexagonal armored bottom collar
+bottom_boot = cyl(40, 26, segs=12, z0=0)
+  | bevel("bottom_rim", 3, segs=1)
+  | mat("rubber_boot", color=(0.15, 0.16, 0.17), metallic=0.35, roughness=0.68)
+
+# 2. Translucent teal pure-water core cylinder
+water_core = cyl(36, 134, segs=32, z0=20)
+  | mat("pure_water_teal", color=(0.24, 0.78, 0.70), metallic=0.14, roughness=0.14)
+
+# 3. Industrial protective cage rings & grip ribs
+cage_rings = pipe(40, 35.5, 10, segs=24, z0=68)
+  | add(pipe(40, 35.5, 10, segs=24, z0=116))
+  | add(box(6, 8, 126, at=(-37, 0, 88)))
+  | add(box(6, 8, 126, at=(37, 0, 88)))
+  | mat("steel_cage", color=(0.42, 0.43, 0.44), metallic=0.86, roughness=0.32)
+
+# 4. Tapered metal shoulder collar
+shoulder = cone(38, 19, 26, segs=28, z0=150)
+  | mat("brushed_collar", color=(0.56, 0.58, 0.60), metallic=0.88, roughness=0.28)
+
+# 5. Tamper-evident amber seal ring & ribbed screw cap
+seal_ring = pipe(21, 17, 6, segs=24, z0=175)
+  | mat("tamper_amber", color=(0.90, 0.62, 0.16), metallic=0.25, roughness=0.35)
+
+bottle_cap = cyl(20, 18, segs=16, z0=181)
+  | bevel("top_rim", 2.5, segs=1)
+  | mat("cap_gunmetal", color=(0.20, 0.21, 0.22), metallic=0.80, roughness=0.40)
+
+assert grounded(bottom_boot, 0), "Water canister must rest flush on ground"

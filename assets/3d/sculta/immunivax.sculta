@@ -1,0 +1,42 @@
+# Deep Space Pawnshop — Immunivax Injector Syringe (免疫疫苗针剂)
+units("mm")
+
+# 1. Protective hexagonal carrying cradle base
+base_stand = box(140, 44, 10, z0=0)
+  | bevel("vertical", 5, segs=2)
+  | cut(box(116, 20, 6, at=(0, 0, 9)))
+  | mat("med_tray", color=(0.18, 0.20, 0.21), metallic=0.65, roughness=0.45)
+
+# 2. Main transparent cylindrical injector barrel (aligned along X)
+barrel_glass = cyl(13, 86, segs=28, axis="x", at=(0, 0, 26))
+  | mat("serum_cyan", color=(0.24, 0.82, 0.66), metallic=0.12, roughness=0.14)
+
+# Armored titanium barrel ribs & end collars
+barrel_armor = pipe(16, 13, 12, segs=24, axis="x", at=(-38, 0, 26))
+  | add(pipe(16, 13, 12, segs=24, axis="x", at=(38, 0, 26)))
+  | add(pipe(15.5, 13, 8, segs=24, axis="x", at=(0, 0, 26)))
+  | add(box(76, 5, 5, at=(0, 14, 26)))
+  | add(box(76, 5, 5, at=(0, -14, 26)))
+  | mat("titanium_cage", color=(0.72, 0.74, 0.75), metallic=0.88, roughness=0.28)
+
+# 3. Rear thumb plunger rod & crimson cap
+plunger_rod = cyl(4.5, 34, segs=20, axis="x", at=(-58, 0, 26))
+  | mat("steel_rod", color=(0.55, 0.57, 0.59), metallic=0.90, roughness=0.25)
+
+plunger_cap = cyl(15, 7, segs=24, axis="x", at=(-76, 0, 26))
+  | bevel("all", 1.2, segs=1)
+  | mat("med_crimson", color=(0.82, 0.22, 0.18), metallic=0.30, roughness=0.38)
+
+# 4. Front tapered injector nozzle & sterile needle tip
+nozzle_cone = cone(11, 4.5, 18, segs=24, axis="x", at=(53, 0, 26))
+  | mat("brass_nozzle", color=(0.82, 0.60, 0.22), metallic=0.92, roughness=0.24)
+
+needle = cyl(1.6, 26, segs=16, axis="x", at=(74, 0, 26))
+  | mat("chrome_needle", color=(0.86, 0.88, 0.90), metallic=0.96, roughness=0.12)
+
+# Support cradles linking barrel to base stand
+supports = box(10, 22, 16, at=(-38, 0, 14))
+  | add(box(10, 22, 16, at=(38, 0, 14)))
+  | mat("support_bracket", color=(0.25, 0.24, 0.23), metallic=0.75, roughness=0.45)
+
+assert grounded(base_stand, 0), "Injector tray must sit flush on ground"

@@ -13,10 +13,14 @@ import { computeItemValue, getWaterGrade } from '../core/catalog.mjs';
 import { createInitialState, extractTraceState, step } from '../core/engine.mjs';
 import { createTapeRng } from '../core/rng.mjs';
 import { drawCounterBackdrop, drawCustomerPortrait, drawItemSprite } from './pixelArt.mjs';
+import { Pawnshop3DWorkbench, resolveModelForItem, SCULTA_SHOWCASE_MODELS } from './inspector3d.mjs';
 import { sfx } from './sfx.mjs';
 
 const SAVE_PREFIX = 'dsp_rea_save_v1_slot_';
 const ACTIVE_SLOT_KEY = 'dsp_rea_active_slot_v1';
+
+const workbench3d = new Pawnshop3DWorkbench();
+window.addEventListener('resize', () => workbench3d.resize());
 
 const ui = {
   slot: Number(localStorage.getItem(ACTIVE_SLOT_KEY) || 1),
@@ -28,6 +32,11 @@ const ui = {
   setupSeed: 20261225,
   offerDraft: null,
   lastCustomerUid: null,
+  selected3dModelId: 'energy_cell', // Manual override when browsing 3D prop gallery or clicking inventory item
+  pinned3dItemUid: null,
+  manualShowcaseOverride: false,
+  autoRotate3d: true,
+  wireframe3d: false,
   toastText: '',
   toastTimer: null,
   animTick: 0,
@@ -154,15 +163,19 @@ function dispatch(action) {
   const { state, events } = step(prevState, action, session.rng);
   session.state = state;
 
-  // Audio feedback from engine events
+  // Audio & 3D workbench feedback from engine events
   for (const ev of events) {
     if (ev.type === 'ERROR') {
       sfx.alert();
       showToast(ev.message);
     } else if (ev.type === 'SHUTTER_OPENED') {
       sfx.shutter();
+      ui.pinned3dItemUid = null;
+      ui.manualShowcaseOverride = false;
     } else if (ev.type === 'TOOL_RESULT') {
       sfx.scan();
+      ui.manualShowcaseOverride = false;
+      workbench3d.triggerScan(ev.toolId, getActiveItem(state));
       if (ev.message) showToast(ev.message);
     } else if (ev.type === 'DEAL_ACCEPTED' || ev.type === 'SHOP_BOUGHT_OUT') {
       sfx.coin();
@@ -185,6 +198,8 @@ function dispatch(action) {
   } else if (curr.uid !== ui.lastCustomerUid) {
     ui.lastCustomerUid = curr.uid;
     ui.offerDraft = curr.currentOffer ?? null;
+    ui.pinned3dItemUid = null;
+    ui.manualShowcaseOverride = false;
   } else if (events.some(e => e.type === 'COUNTER_OFFER' || e.type === 'TOOL_RESULT')) {
     ui.offerDraft = curr.currentOffer ?? ui.offerDraft;
   }
@@ -266,6 +281,7 @@ function renderItemCard(item, location, state, rules) {
   } else if (location === 'smuggler') {
     btns.push(`<button class="btn-sm" data-action="from-bay" data-uid="${esc(item.uid)}">取出暗格</button>`);
   }
+  btns.push(`<button class="btn-sm btn-teal" data-action="inspect3d" data-uid="${esc(item.uid)}">3D检视</button>`);
 
   return `
     <div class="${classes.join(' ')}">
@@ -525,6 +541,41 @@ function renderCenterStage(state, rules) {
     `;
   }).join('');
 
+  // Resolve currently displayed 3D model
+  const activeTradeItem = state.phase === 'OPEN' ? getActiveItem(state) : null;
+  const allOwned = [...state.inventory, ...state.displayCase, ...state.smugglerBay];
+  const pinnedItem = ui.pinned3dItemUid ? allOwned.find(it => it.uid === ui.pinned3dItemUid) : null;
+  const displayItem3d = ui.manualShowcaseOverride ? null : (pinnedItem || activeTradeItem || null);
+  const current3dModel = displayItem3d
+    ? resolveModelForItem(displayItem3d)
+    : (SCULTA_SHOWCASE_MODELS.find(m => m.id === ui.selected3dModelId) || SCULTA_SHOWCASE_MODELS[0]);
+
+  const showcaseChips = SCULTA_SHOWCASE_MODELS.map(m => {
+    const isAct = current3dModel.id === m.id && !displayItem3d;
+    return `<button class="btn-sm ${isAct ? 'btn-amber' : ''}" data-pick-3d="${m.id}">${esc(m.label)}</button>`;
+  }).join('');
+
+  const workbench3dHtml = `
+    <div class="workbench-3d-shell">
+      <div class="workbench-3d-bar">
+        <span class="panel-title" style="font-size:12px;">3D 激光检视转盘 (Three.js + Sculta GLB)</span>
+        <div class="workbench-3d-chips">${showcaseChips}</div>
+      </div>
+      <div class="workbench-3d-stage" id="workbench-3d-stage">
+        <div id="workbench-3d-mount" style="width:100%;height:100%;"></div>
+        <div class="workbench-3d-hud">
+          <span class="workbench-3d-badge">${esc(displayItem3d ? `检视中：${displayItem3d.name} (${current3dModel.label})` : `Sculta GLB · ${current3dModel.label} (${current3dModel.tag})`)} · 拖拽360° / 滚轮缩放</span>
+          <div class="workbench-3d-controls">
+            <button id="btn-3d-rotate" class="${ui.autoRotate3d ? 'active' : ''}">旋转</button>
+            <button id="btn-3d-wire" class="${ui.wireframe3d ? 'active' : ''}">X-Ray</button>
+            <button id="btn-3d-scan">激光扫</button>
+            <button id="btn-3d-reset">复位</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
   return `
     <section class="chassis-panel">
       <div class="backdrop-wrap">
@@ -532,6 +583,7 @@ function renderCenterStage(state, rules) {
       </div>
       <div class="panel-body">
         ${stageHtml}
+        ${workbench3dHtml}
         <div class="toolbox-dock">
           <div class="toolbox-title">
             <span>柜台工具箱（支持键盘快捷键 1~9）</span>
@@ -823,6 +875,21 @@ function paintAllCanvases() {
     const item = allItems.get(uid);
     if (item) drawItemSprite(cv, item, rules);
   });
+
+  // Mount persistent Three.js 3D workbench and sync current GLB model + diagnostic overlays
+  const mount3d = document.getElementById('workbench-3d-mount');
+  if (mount3d) {
+    workbench3d.mount(mount3d);
+    const activeTradeItem = state.phase === 'OPEN' ? getActiveItem(state) : null;
+    const pinnedItem = ui.pinned3dItemUid ? allItems.get(ui.pinned3dItemUid) : null;
+    const displayItem3d = ui.manualShowcaseOverride ? null : (pinnedItem || activeTradeItem || null);
+    const targetModel = displayItem3d
+      ? resolveModelForItem(displayItem3d)
+      : (SCULTA_SHOWCASE_MODELS.find(m => m.id === ui.selected3dModelId) || SCULTA_SHOWCASE_MODELS[0]);
+    workbench3d.setAutoRotate(ui.autoRotate3d);
+    workbench3d.setWireframe(ui.wireframe3d);
+    workbench3d.setModel(targetModel, displayItem3d);
+  }
 }
 
 function bindEvents() {
@@ -847,6 +914,37 @@ function bindEvents() {
   root.querySelectorAll('[data-action="from-bay"]').forEach(btn => {
     btn.onclick = () => dispatch({ type: 'REMOVE_FROM_SMUGGLER_BAY', itemUid: btn.dataset.uid });
   });
+  root.querySelectorAll('[data-action="inspect3d"]').forEach(btn => {
+    btn.onclick = () => {
+      ui.manualShowcaseOverride = false;
+      ui.pinned3dItemUid = btn.dataset.uid;
+      sfx.scan();
+      render();
+      const st = session.state;
+      const found = [...st.inventory, ...st.displayCase, ...st.smugglerBay].find(it => it.uid === btn.dataset.uid);
+      if (found) workbench3d.triggerScan('serial', found);
+    };
+  });
+
+  // 3D Workbench HUD Controls
+  root.querySelectorAll('[data-pick-3d]').forEach(btn => {
+    btn.onclick = () => {
+      ui.pinned3dItemUid = null;
+      ui.manualShowcaseOverride = true;
+      ui.selected3dModelId = btn.getAttribute('data-pick-3d');
+      sfx.click();
+      render();
+      workbench3d.triggerScan('serial', null);
+    };
+  });
+  const btn3dRot = document.getElementById('btn-3d-rotate');
+  if (btn3dRot) btn3dRot.onclick = () => { ui.autoRotate3d = !ui.autoRotate3d; workbench3d.setAutoRotate(ui.autoRotate3d); sfx.click(); render(); };
+  const btn3dWire = document.getElementById('btn-3d-wire');
+  if (btn3dWire) btn3dWire.onclick = () => { ui.wireframe3d = !ui.wireframe3d; workbench3d.setWireframe(ui.wireframe3d); sfx.click(); render(); };
+  const btn3dScan = document.getElementById('btn-3d-scan');
+  if (btn3dScan) btn3dScan.onclick = () => { sfx.scan(); workbench3d.triggerScan('serial', getActiveItem(session.state)); };
+  const btn3dReset = document.getElementById('btn-3d-reset');
+  if (btn3dReset) btn3dReset.onclick = () => { sfx.click(); workbench3d.resetCamera(); };
   root.querySelectorAll('[data-neon]').forEach(btn => {
     btn.onclick = () => dispatch({ type: 'TOGGLE_NEON_SIGN', category: btn.dataset.neon });
   });

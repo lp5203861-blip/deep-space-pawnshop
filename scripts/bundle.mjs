@@ -47,4 +47,16 @@ ${js}
 
 const outPath = path.join(OUT_DIR, 'deep-space-pawnshop.html');
 fs.writeFileSync(outPath, html, 'utf8');
-console.log(`Bundled standalone playable game -> ${outPath} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB)`);
+
+const srcModels = path.join(ROOT, 'public/models');
+const dstModels = path.join(OUT_DIR, 'models');
+if (fs.existsSync(srcModels)) {
+  fs.mkdirSync(dstModels, { recursive: true });
+  for (const f of fs.readdirSync(srcModels)) {
+    if (f.endsWith('.glb')) {
+      fs.copyFileSync(path.join(srcModels, f), path.join(dstModels, f));
+    }
+  }
+}
+
+console.log(`Bundled standalone playable game -> ${outPath} (${(Buffer.byteLength(html) / 1024).toFixed(1)} KB + synced GLB models)`);

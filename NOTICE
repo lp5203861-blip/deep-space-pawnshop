@@ -1,0 +1,14 @@
+MIT License — Clean-Room Behavioral Implementation
+
+This repository contains 100% original clean-room source code, procedural pixel-art rendering,
+and synthesized Web Audio SFX created to demonstrate the REA (Reverse Engineer Anything)
+and `rea-games` deterministic specification & verification workflow.
+
+Behavioral reference inspiration:
+- *Probably Stolen: Cyberpunk Shopkeeper Sim* (《深空当铺：可能是偷的》, Steam AppID 4348910,
+  Questing Goose Studio / tinyBuild) — referenced strictly via public documentation, patch notes,
+  and community wikis. Zero proprietary binaries, art, audio, or source code are included.
+
+Methodology references:
+- `morluto/rea` — Evidence Ledger & bounded reverse-deduction workflow
+- `erkamyaman/rea-games` — `GAME.md` format, tape-driven RNG, pure-logic port runner, and mutation break-testing

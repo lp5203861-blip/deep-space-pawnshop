@@ -1,0 +1,13 @@
+{
+  "name": "deep-space-pawnshop",
+  "title": "Deep Space Pawnshop (深空当铺：可能是偷的)",
+  "spec": "GAME.md",
+  "casesDir": "cases",
+  "ports": {
+    "web": {
+      "cmd": "node ports/web/runner.mjs",
+      "play": "../../index.html",
+      "verified": true
+    }
+  }
+}

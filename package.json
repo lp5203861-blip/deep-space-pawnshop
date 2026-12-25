@@ -1,0 +1,20 @@
+{
+  "name": "deep-space-pawnshop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deep Space Pawnshop (深空当铺：可能是偷的) — REA-driven clean-room behavioral clone with GAME.md spec, deterministic tape-driven core engine, verification harness, and cyberpunk industrial Web UI.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "rea:record": "node scripts/record.mjs",
+    "rea:verify": "node scripts/verify.mjs",
+    "rea:break-test": "node scripts/verify.mjs --break-test",
+    "rea:bundle": "vite build && node scripts/bundle.mjs",
+    "test": "node scripts/verify.mjs && node scripts/verify.mjs --break-test"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

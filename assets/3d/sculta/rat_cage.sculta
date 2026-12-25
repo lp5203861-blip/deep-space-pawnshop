@@ -1,0 +1,39 @@
+# Deep Space Pawnshop — Cyber Rat Ranch Cage (赛博鼠笼)
+units("mm")
+
+# Deep slide-out sanitation tray base
+tray_base = box(190, 130, 26, z0=0)
+  | bevel("vertical", 6, segs=2)
+  | shell(6, open_top=true)
+  | mat("tray_gunmetal", color=(0.22, 0.21, 0.20), metallic=0.78, roughness=0.48)
+
+# Corner structural pillars & top roof frame
+cage_frame = box(10, 10, 118, at=(-88, -58, 80))
+  | add(box(10, 10, 118, at=(88, -58, 80)))
+  | add(box(10, 10, 118, at=(-88, 58, 80)))
+  | add(box(10, 10, 118, at=(88, 58, 80)))
+  | add(box(188, 128, 12, at=(0, 0, 142)) | cut(box(164, 104, 20, at=(0, 0, 142))))
+  | mat("steel_frame", color=(0.36, 0.35, 0.33), metallic=0.86, roughness=0.34)
+
+# Front & back vertical wire bars
+bars = cyl(2.2, 112, segs=12, at=[(-60, -58, 82), (-30, -58, 82), (0, -58, 82), (30, -58, 82), (60, -58, 82), (-60, 58, 82), (-30, 58, 82), (0, 58, 82), (30, 58, 82), (60, 58, 82)])
+  | mat("chrome_bars", color=(0.68, 0.70, 0.72), metallic=0.92, roughness=0.22)
+
+# Cyber-rat exercise wheel on left
+exercise_wheel = pipe(38, 33, 26, segs=28, axis="y", at=(-42, 0, 68))
+  | mat("amber_wheel", color=(0.86, 0.56, 0.16), metallic=0.45, roughness=0.38)
+
+# Automated feed hopper mounted on right + glowing bio-lamp on top
+feed_hopper = cone(24, 12, 46, segs=20, at=(54, 0, 96))
+  | mat("teal_hopper", color=(0.24, 0.68, 0.60), metallic=0.50, roughness=0.35)
+
+# Stylized cyber-rat figure inside cage
+cyber_rat_body = sphere(18, segs=20)
+  | scale(1.4, 0.9, 0.85)
+  | move(14, -10, 26)
+  | mat("rat_fur", color=(0.68, 0.64, 0.58), metallic=0.15, roughness=0.68)
+
+rat_visor = box(8, 12, 5, at=(36, -10, 30))
+  | mat("cyber_visor", color=(0.90, 0.24, 0.18), metallic=0.20, roughness=0.15)
+
+assert grounded(tray_base, 0), "Rat cage base must rest on ground"

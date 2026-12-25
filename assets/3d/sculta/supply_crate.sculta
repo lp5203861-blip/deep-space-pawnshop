@@ -1,0 +1,43 @@
+# Deep Space Pawnshop — Encrypted Supply Crate (加密补给箱)
+units("mm")
+
+# Heavy reinforced cargo container body
+crate_body = box(180, 126, 112, z0=8)
+  | bevel("all", 6, segs=2)
+  | cut(box(144, 8, 9, at=(0, -62, 44)))
+  | cut(box(144, 8, 9, at=(0, -62, 84)))
+  | cut(box(144, 8, 9, at=(0, 62, 44)))
+  | cut(box(144, 8, 9, at=(0, 62, 84)))
+  | mat("cargo_hull", color=(0.24, 0.26, 0.24), metallic=0.72, roughness=0.50)
+
+# Corner protective bumper brackets & base runners
+base_runners = box(192, 24, 12, at=(0, -48, 6))
+  | add(box(192, 24, 12, at=(0, 48, 6)))
+  | bevel("all", 2, segs=1)
+  | mat("rubber_skids", color=(0.12, 0.12, 0.12), metallic=0.25, roughness=0.75)
+
+# Top industrial lid + hazard amber accent bands
+crate_lid = box(188, 134, 18, z0=114)
+  | bevel("all", 4, segs=2)
+  | mat("lid_gunmetal", color=(0.18, 0.19, 0.20), metallic=0.84, roughness=0.40)
+
+hazard_stripes = box(160, 14, 6, at=(0, -52, 132))
+  | add(box(160, 14, 6, at=(0, 52, 132)))
+  | mat("hazard_amber", color=(0.88, 0.58, 0.16), metallic=0.35, roughness=0.36)
+
+# Front electronic keycard lock terminal + glowing status LED
+keycard_dock = box(54, 16, 46, at=(0, -64, 66))
+  | bevel("all", 2.5, segs=1)
+  | cut(box(32, 8, 5, at=(0, -70, 56)))
+  | mat("lock_steel", color=(0.15, 0.16, 0.18), metallic=0.88, roughness=0.32)
+
+lock_status = box(24, 4, 10, at=(0, -72, 76))
+  | mat("keycard_teal", color=(0.24, 0.84, 0.70), metallic=0.10, roughness=0.15)
+
+# Side carry handles
+handles = arc_tube(center=(-90, 0, 68), rx=16, rz=18, start=0, end=180, r=4)
+  | rot(0, 0, 90)
+  | move(-90, 90, 0)
+  | mat("handle_steel", color=(0.48, 0.48, 0.46), metallic=0.88, roughness=0.30)
+
+assert grounded(base_runners, 0), "Supply crate skids must rest flush on ground"

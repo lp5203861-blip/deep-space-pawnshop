@@ -141,6 +141,28 @@ export function drawCustomerPortrait(canvas, customer, animTick = 0) {
     P(43, 36 + bob, 6, 12, '#b8943e');
   }
 
+  // Wanted Butcher Kane tell: Bloodied industrial apron + steel hook
+  if (customer.wantedId === 'butcher_kane') {
+    P(18, 44 + bob, 28, 18, '#cfc7b8');
+    P(21, 47 + bob, 6, 5, '#8c1d18');
+    P(35, 51 + bob, 7, 4, '#731713');
+    P(45, 48 + bob, 4, 9, '#9ba3a8');
+  }
+
+  // Wanted Echo-9 tell: Pulsing cyan data jack on right temple
+  if (customer.wantedId === 'echo_9') {
+    const pulse = (animTick % 16) < 8 ? '#38e8ff' : '#1b7a8a';
+    P(42, 20 + bob, 4, 4, '#23323b');
+    P(43, 21 + bob, 2, 2, pulse);
+  }
+
+  // Wanted Viper Chen tell: Pitch-black carbon fiber left cyber-arm with red trim
+  if (customer.wantedId === 'viper_chen') {
+    P(10, 42 + bob, 11, 20, '#141517');
+    P(12, 46 + bob, 7, 2, '#d94b38');
+    P(12, 52 + bob, 7, 2, '#d94b38');
+  }
+
   // Dr. Jackson spectacles
   if (customer.isDrJackson) {
     P(23, eyeY - 1, 6, 5, 'rgba(82, 209, 186, 0.35)');
@@ -306,6 +328,31 @@ export function drawItemSprite(canvas, item, rulesObj = null) {
       P(20, 19, 4, 3, '#8a9196');
       break;
     }
+    case 'rat': {
+      P(6, 15, 16, 9, '#a39c90');
+      P(20, 14, 6, 6, '#b8b0a3');
+      P(23, 15, 3, 2, '#d94b38'); // cyber visor
+      P(3, 19, 4, 2, '#786e64'); // tail
+      break;
+    }
+    case 'fruit': {
+      P(9, 10, 14, 14, '#56a85c');
+      P(11, 12, 10, 10, '#7ed17b');
+      P(14, 6, 4, 4, '#c48f45');
+      break;
+    }
+    case 'fish': {
+      P(8, 12, 14, 8, '#38b29a');
+      P(5, 10, 4, 12, '#e8a838'); // tail fin
+      P(19, 14, 2, 2, '#141210');
+      break;
+    }
+    case 'crate': {
+      P(5, 8, 22, 16, '#3c423b');
+      P(5, 8, 22, 3, '#e8a838');
+      P(13, 13, 6, 6, '#38b29a');
+      break;
+    }
     default: {
       P(8, 9, 16, 14, '#8c8070');
       P(10, 13, 12, 6, '#c48f45');
@@ -342,14 +389,23 @@ export function drawCounterBackdrop(canvas, state, animTick = 0) {
 
   // Neon sign glow on left wall
   const neon = state.activeNeonSign;
-  px(ctx, 14, 12, 132, 34, '#11100e');
+  const blocked = state.outOfStockNeon;
+  px(ctx, 10, 8, 142, 22, '#11100e');
   ctx.strokeStyle = neon ? '#e8a838' : '#3a342a';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(14, 12, 132, 34);
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(10, 8, 142, 22);
   ctx.fillStyle = neon ? '#f5c056' : '#5e564a';
-  ctx.font = 'bold 12px monospace';
-  const neonText = neon ? `NEON: ${ITEM_CATEGORIES[neon]?.neonLabel || neon}` : 'NEON SIGN: OFF';
-  ctx.fillText(neonText, 24, 33);
+  ctx.font = 'bold 11px monospace';
+  const neonText = neon ? `招客: ${ITEM_CATEGORIES[neon]?.neonLabel || neon}` : '招客霓虹: OFF';
+  ctx.fillText(neonText, 16, 23);
+
+  px(ctx, 10, 34, 142, 20, '#11100e');
+  ctx.strokeStyle = blocked ? '#d94b38' : '#2e2922';
+  ctx.strokeRect(10, 34, 142, 20);
+  ctx.fillStyle = blocked ? '#ff8e80' : '#524b41';
+  ctx.font = 'bold 10px monospace';
+  const blkText = blocked ? `缺货屏蔽: ${ITEM_CATEGORIES[blocked]?.neonLabel || blocked}` : '缺货霓虹: OFF';
+  ctx.fillText(blkText, 16, 48);
 
   // Rolling steel shutter window in center-right
   const winX = 164;
@@ -360,7 +416,7 @@ export function drawCounterBackdrop(canvas, state, animTick = 0) {
 
   if (state.phase === 'OPEN') {
     // Open shutter -> space station corridor & stars
-    px(ctx, winX + 2, winY + 2, winW - 4, winH - 4, '#191d22');
+    px(ctx, winX + 2, winY + 2, winW - 4, winH - 4, state.activeEvent?.isBlackout ? '#0d0e11' : '#191d22');
     for (let i = 0; i < 16; i++) {
       const sx = winX + 10 + ((i * 47 + Math.floor(animTick / 4)) % (winW - 20));
       const sy = winY + 6 + ((i * 23) % (winH - 14));

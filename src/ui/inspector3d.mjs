@@ -1,12 +1,11 @@
 /**
- * Interactive Three.js 3D Counter Inspection Workbench for Deep Space Pawnshop.
- * Loads real Sculta-built .glb meshes (with procedural Three.js fallback),
- * supports 360° OrbitControls rotation & zoom, turntable mode, wireframe X-Ray,
- * and live tool-driven 3D diagnostic effects:
- *   - Tool 1 (Magnifier): Warm inspection spotlight + glowing crimson crack ring if damaged
- *   - Tool 2 (Serial): Animated laser sweep plane + counterfeit wireframe flash if fake
- *   - Tool 3 (Purity): Translucent teal purity highlight tint
- *   - Tool 4 (Heat/Contraband): Infrared emissive heat glow proportional to item.heat
+ * Interactive Three.js 3D Counter Inspection Workbench — Full 10-Model Sculta Edition
+ * Features:
+ *  - All 10 watertight Sculta .glb props parsed in-memory via GLTFLoader.parse() (zero HTTP 403/CORS)
+ *  - 360° OrbitControls rotation & zoom + calibrated brass pedestal + X-Ray wireframe
+ *  - Clickable 3D Micro-Inspection Flaw Hotspots (THREE.Raycaster):
+ *    Rotate the 3D prop to spot subtle glowing damage/counterfeit/contraband beacons right on the mesh,
+ *    click directly on the 3D beacon to expose the flaw and slash the seller's price!
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -14,31 +13,33 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EMBEDDED_GLB_BASE64 } from './modelsBundle.mjs';
 
 export const SCULTA_SHOWCASE_MODELS = [
-  { id: 'energy_cell', label: '能量电池', url: './models/energy_cell.glb', tag: '114KB GLB' },
-  { id: 'water_purifier', label: '多级净水器', url: './models/water_purifier.glb', tag: '185KB GLB' },
-  { id: 'smuggler_bay', label: '走私者暗格', url: './models/smuggler_bay.glb', tag: '125KB GLB' },
-  { id: 'immunivax', label: '免疫疫苗针剂', url: './models/immunivax.glb', tag: '84KB GLB' },
-  { id: 'station_water', label: '空间站净水瓶', url: './models/station_water.glb', tag: '48KB GLB' },
+  { id: 'energy_cell', label: '能量电池', url: './models/energy_cell.glb', tag: '114KB' },
+  { id: 'water_purifier', label: '净水器', url: './models/water_purifier.glb', tag: '185KB' },
+  { id: 'smuggler_bay', label: '走私暗格', url: './models/smuggler_bay.glb', tag: '125KB' },
+  { id: 'immunivax', label: '免疫针剂', url: './models/immunivax.glb', tag: '84KB' },
+  { id: 'station_water', label: '净水瓶', url: './models/station_water.glb', tag: '48KB' },
+  { id: 'decker_smg', label: '德克冲锋枪', url: './models/decker_smg.glb', tag: '67KB' },
+  { id: 'supply_crate', label: '加密补给箱', url: './models/supply_crate.glb', tag: '71KB' },
+  { id: 'chem_flask', label: '化学反应台', url: './models/chem_flask.glb', tag: '51KB' },
+  { id: 'rat_cage', label: '赛博鼠笼', url: './models/rat_cage.glb', tag: '71KB' },
+  { id: 'dna_splicer', label: '基因改造仪', url: './models/dna_splicer.glb', tag: '96KB' },
 ];
 
-/**
- * Map any game item archetype to the closest Sculta GLB model.
- */
 export function resolveModelForItem(item) {
   if (!item) return SCULTA_SHOWCASE_MODELS[0];
-  if (item.isWater || item.sprite === 'water' || item.sprite === 'soda') {
-    return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'station_water');
+  if (item.model3d) {
+    const exact = SCULTA_SHOWCASE_MODELS.find(m => m.id === item.model3d);
+    if (exact) return exact;
   }
-  if (item.sprite === 'syringe' || item.category === 'medical') {
-    return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'immunivax');
-  }
-  if (item.sprite === 'battery' || item.category === 'tech') {
-    return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'energy_cell');
-  }
-  if (item.isContraband || item.category === 'contraband') {
-    return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'smuggler_bay');
-  }
-  return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'water_purifier');
+  if (item.isWater || item.sprite === 'water' || item.sprite === 'soda') return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'station_water');
+  if (item.isWeapon || item.sprite === 'gun') return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'decker_smg');
+  if (item.isCrate || item.sprite === 'crate') return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'supply_crate');
+  if (item.isChem) return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'chem_flask');
+  if (item.sprite === 'rat') return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'rat_cage');
+  if (item.isBio) return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'dna_splicer');
+  if (item.sprite === 'syringe' || item.category === 'medical') return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'immunivax');
+  if (item.isContraband) return SCULTA_SHOWCASE_MODELS.find(m => m.id === 'smuggler_bay');
+  return SCULTA_SHOWCASE_MODELS[0];
 }
 
 const gltfCache = new Map();
@@ -47,22 +48,17 @@ const loader = new GLTFLoader();
 function base64ToArrayBuffer(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
 }
 
 function loadGlbCached(modelId, fallbackUrl) {
   const key = modelId || fallbackUrl;
-  if (gltfCache.has(key)) {
-    return gltfCache.get(key).then(scene => scene.clone(true));
-  }
+  if (gltfCache.has(key)) return gltfCache.get(key).then(scene => scene.clone(true));
   const promise = new Promise((resolve, reject) => {
     const b64 = EMBEDDED_GLB_BASE64[modelId];
     if (b64) {
-      const buf = base64ToArrayBuffer(b64);
-      loader.parse(buf, '', (gltf) => resolve(gltf.scene), (err) => reject(err));
+      loader.parse(base64ToArrayBuffer(b64), '', (gltf) => resolve(gltf.scene), (err) => reject(err));
     } else {
       loader.load(fallbackUrl, (gltf) => resolve(gltf.scene), undefined, (err) => reject(err));
     }
@@ -79,14 +75,19 @@ export class Pawnshop3DWorkbench {
     this.camera = null;
     this.controls = null;
     this.modelRoot = null;
+    this.hotspotsGroup = null;
+    this.hotspotMeshes = [];
+    this.onHotspotClick = null;
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    this.pointerDownPos = null;
     this.currentModelUrl = null;
     this.currentItemMeta = null;
     this.autoRotate = true;
     this.wireframe = false;
-    this.scanPulse = 0; // >0 triggers laser sweep animation
+    this.scanPulse = 0;
     this.scanColor = 0x38b29a;
     this.laserPlane = null;
-    this.flawRing = null;
     this.inspectSpot = null;
     this.rafId = null;
     this.clock = new THREE.Clock();
@@ -102,9 +103,7 @@ export class Pawnshop3DWorkbench {
     this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.05, 50);
     this.camera.position.set(2.35, 1.75, 2.55);
 
-    // Industrial pawnshop desk lighting: warm tungsten key + oxidized teal rim + hemisphere fill
-    const hemi = new THREE.HemisphereLight(0xf2e6d0, 0x26221d, 0.95);
-    this.scene.add(hemi);
+    this.scene.add(new THREE.HemisphereLight(0xf2e6d0, 0x26221d, 0.95));
 
     const keyLight = new THREE.DirectionalLight(0xffd796, 1.85);
     keyLight.position.set(3.2, 4.5, 3.0);
@@ -118,12 +117,11 @@ export class Pawnshop3DWorkbench {
     underFill.position.set(0, 0.35, 2.2);
     this.scene.add(underFill);
 
-    // Magnifier high-intensity desk spotlight (boosted when tool 1 active)
     this.inspectSpot = new THREE.SpotLight(0xfff1cc, 0.0, 10, Math.PI / 5, 0.45);
     this.inspectSpot.position.set(0.6, 3.2, 1.8);
     this.scene.add(this.inspectSpot);
 
-    // Heavy gunmetal calibrated turntable pedestal
+    // Calibrated gunmetal & brass inspection pedestal
     const pedestalGroup = new THREE.Group();
     const baseDisk = new THREE.Mesh(
       new THREE.CylinderGeometry(1.18, 1.26, 0.09, 48),
@@ -147,14 +145,14 @@ export class Pawnshop3DWorkbench {
     innerRing.rotation.x = Math.PI / 2;
     innerRing.position.y = 0.004;
     pedestalGroup.add(innerRing);
-
     this.scene.add(pedestalGroup);
 
-    // Container for normalized loaded GLB model
     this.modelRoot = new THREE.Group();
     this.scene.add(this.modelRoot);
 
-    // Laser scanner sweep ring (visible during tool 2/3/4 scans)
+    this.hotspotsGroup = new THREE.Group();
+    this.scene.add(this.hotspotsGroup);
+
     const laserGeom = new THREE.RingGeometry(0.1, 1.08, 48);
     const laserMat = new THREE.MeshBasicMaterial({
       color: 0x38b29a,
@@ -167,22 +165,45 @@ export class Pawnshop3DWorkbench {
     this.laserPlane.rotation.x = Math.PI / 2;
     this.laserPlane.position.y = 0.5;
     this.scene.add(this.laserPlane);
-
-    // Flaw / anomaly indicator ring (highlights damaged seal or counterfeit alert)
-    const flawGeom = new THREE.TorusGeometry(0.32, 0.018, 12, 36);
-    const flawMat = new THREE.MeshBasicMaterial({
-      color: 0xff3b2f,
-      transparent: true,
-      opacity: 0.0,
-    });
-    this.flawRing = new THREE.Mesh(flawGeom, flawMat);
-    this.flawRing.position.set(0.28, 0.62, 0.36);
-    this.scene.add(this.flawRing);
   }
 
-  /**
-   * Mount (or re-mount after DOM re-render) the persistent WebGL canvas cleanly.
-   */
+  setHotspotHandler(fn) {
+    this.onHotspotClick = fn;
+  }
+
+  _bindPointerEvents(dom) {
+    dom.addEventListener('pointerdown', (e) => {
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    dom.addEventListener('pointermove', (e) => {
+      if (this.hotspotMeshes.length === 0) return;
+      const rect = dom.getBoundingClientRect();
+      this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.hotspotMeshes, false);
+      dom.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+    });
+
+    dom.addEventListener('pointerup', (e) => {
+      if (!this.pointerDownPos || this.hotspotMeshes.length === 0) return;
+      const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+      this.pointerDownPos = null;
+      if (dist > 6) return; // Was an orbit drag, not a click!
+
+      const rect = dom.getBoundingClientRect();
+      this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.hotspotMeshes, false);
+      if (hits.length > 0 && this.onHotspotClick) {
+        const hitData = hits[0].object.userData;
+        this.onHotspotClick(hitData.toolId, hitData.label);
+      }
+    });
+  }
+
   mount(containerEl) {
     if (!containerEl) return;
     this.container = containerEl;
@@ -207,13 +228,14 @@ export class Pawnshop3DWorkbench {
       this.controls.autoRotateSpeed = 1.6;
       this.controls.update();
 
-      // Pause auto-rotate automatically when user grabs the model to inspect closely
       this.controls.addEventListener('start', () => {
         if (this.autoRotate) {
           this.autoRotate = false;
           this.controls.autoRotate = false;
         }
       });
+
+      this._bindPointerEvents(this.renderer.domElement);
     }
 
     if (this.renderer.domElement.parentNode !== containerEl) {
@@ -229,7 +251,7 @@ export class Pawnshop3DWorkbench {
     if (!this.container || !this.renderer || !this.camera) return;
     const rect = this.container.getBoundingClientRect();
     const w = Math.max(260, Math.floor(rect.width));
-    const h = Math.max(190, Math.floor(rect.height));
+    const h = Math.max(185, Math.floor(rect.height));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
@@ -267,10 +289,59 @@ export class Pawnshop3DWorkbench {
     } else {
       this.scanColor = 0x38b29a;
     }
-    if (this.laserPlane) {
-      this.laserPlane.material.color.setHex(this.scanColor);
-    }
+    if (this.laserPlane) this.laserPlane.material.color.setHex(this.scanColor);
+    this._rebuildHotspots();
     this._applyDiagnosticMaterials();
+  }
+
+  _rebuildHotspots() {
+    while (this.hotspotsGroup.children.length > 0) {
+      this.hotspotsGroup.remove(this.hotspotsGroup.children[0]);
+    }
+    this.hotspotMeshes = [];
+
+    const item = this.currentItemMeta;
+    if (!item) return;
+
+    const specs = [];
+    if (item.isDamaged) {
+      specs.push({ toolId: 'magnifier', label: '封条破损点', pos: [0.44, 0.66, 0.28], color: item.inspected?.magnifier ? 0xff5a36 : 0xe8a838, revealed: Boolean(item.inspected?.magnifier) });
+    }
+    if (item.isFake) {
+      specs.push({ toolId: 'serial', label: '伪造序列号刻印', pos: [-0.42, 0.54, -0.34], color: item.inspected?.serial ? 0xff2a20 : 0xf0c24b, revealed: Boolean(item.inspected?.serial) });
+    }
+    if (item.isContraband || (item.isStolen && item.heat > 0)) {
+      specs.push({ toolId: 'contraband', label: item.isContraband ? '违禁品标记' : '赃物热源点', pos: [0.05, 0.88, -0.38], color: 0xff382e, revealed: Boolean(item.inspected?.contraband) });
+    }
+
+    for (const s of specs) {
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(s.revealed ? 0.11 : 0.085, 0),
+        new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: s.revealed ? 0.95 : 0.72 })
+      );
+      beacon.position.set(s.pos[0], s.pos[1], s.pos[2]);
+      beacon.userData = { toolId: s.toolId, label: s.label, revealed: s.revealed };
+      this.hotspotsGroup.add(beacon);
+      this.hotspotMeshes.push(beacon);
+
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.15, 0.012, 8, 24),
+        new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.65 })
+      );
+      halo.position.copy(beacon.position);
+      halo.userData = { isHalo: true };
+      this.hotspotsGroup.add(halo);
+    }
+  }
+
+  getActiveHotspotHint() {
+    const item = this.currentItemMeta;
+    if (!item) return null;
+    const unfound = [];
+    if (item.isDamaged && !item.inspected?.magnifier) unfound.push('破损裂纹');
+    if (item.isFake && !item.inspected?.serial) unfound.push('伪造码');
+    if ((item.isContraband || (item.isStolen && item.heat > 0)) && !item.inspected?.contraband) unfound.push('热源标记');
+    return unfound.length > 0 ? `🎯 旋转3D模型寻找并点击表面破绽点 (${unfound.length})` : null;
   }
 
   async setModel(modelDefOrUrl, itemMeta = null) {
@@ -278,6 +349,8 @@ export class Pawnshop3DWorkbench {
     const url = typeof modelDefOrUrl === 'object' ? modelDefOrUrl?.url : modelDefOrUrl;
     const cacheKey = modelId || url;
     this.currentItemMeta = itemMeta;
+    this._rebuildHotspots();
+
     if (this.currentModelUrl === cacheKey && this.modelRoot.children.length > 0) {
       this._applyDiagnosticMaterials();
       return;
@@ -289,24 +362,17 @@ export class Pawnshop3DWorkbench {
       const meshGroup = await loadGlbCached(modelId, url);
       if (token !== this.loadToken || this.disposed) return;
 
-      // Clear previous model
       while (this.modelRoot.children.length > 0) {
         this.modelRoot.remove(this.modelRoot.children[0]);
       }
 
-      // Normalize bounding box to fit nicely onto the 1.2m pedestal
       const box = new THREE.Box3().setFromObject(meshGroup);
       const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
       box.getSize(size);
-      box.getCenter(center);
 
       const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-      const targetSize = 1.28;
-      const scale = targetSize / maxDim;
-      meshGroup.scale.setScalar(scale);
+      meshGroup.scale.setScalar(1.28 / maxDim);
 
-      // Recompute after scaling to rest flush at y = 0 on pedestal
       const scaledBox = new THREE.Box3().setFromObject(meshGroup);
       const scaledCenter = new THREE.Vector3();
       scaledBox.getCenter(scaledCenter);
@@ -314,7 +380,6 @@ export class Pawnshop3DWorkbench {
       meshGroup.position.z -= scaledCenter.z;
       meshGroup.position.y -= scaledBox.min.y;
 
-      // Clone materials per instance so diagnostic tinting never mutates cached prototypes
       meshGroup.traverse((child) => {
         if (child.isMesh && child.material) {
           child.material = child.material.clone();
@@ -325,7 +390,6 @@ export class Pawnshop3DWorkbench {
 
       this.modelRoot.add(meshGroup);
 
-      // Center orbit target on model vertical midpoint
       const finalBox = new THREE.Box3().setFromObject(this.modelRoot);
       const finalCenter = new THREE.Vector3();
       finalBox.getCenter(finalCenter);
@@ -335,24 +399,18 @@ export class Pawnshop3DWorkbench {
       }
       this._applyDiagnosticMaterials();
     } catch (err) {
-      console.warn('[3D Workbench] Failed to load GLB:', url, err);
+      console.warn('[3D Workbench] Failed to load GLB:', cacheKey, err);
     }
   }
 
   _applyDiagnosticMaterials() {
     const item = this.currentItemMeta;
     const inspected = item?.inspected || {};
-    const showDamage = Boolean(inspected.magnifier && item?.isDamaged);
     const showFake = Boolean(inspected.serial && item?.isFake);
     const showHeat = Boolean(inspected.contraband && (item?.isContraband || item?.heat > 0));
 
     if (this.inspectSpot) {
       this.inspectSpot.intensity = inspected.magnifier ? 2.6 : 0.0;
-    }
-
-    if (this.flawRing) {
-      this.flawRing.material.opacity = (showDamage || showFake) ? 0.92 : 0.0;
-      this.flawRing.material.color.setHex(showFake ? 0xff2a20 : 0xff9d2e);
     }
 
     this.modelRoot.traverse((child) => {
@@ -381,11 +439,8 @@ export class Pawnshop3DWorkbench {
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
 
-    if (this.controls) {
-      this.controls.update();
-    }
+    if (this.controls) this.controls.update();
 
-    // Animate laser scan sweep plane
     if (this.laserPlane && this.scanPulse > 0) {
       this.scanPulse = Math.max(0, this.scanPulse - dt * 0.85);
       const progress = 1.0 - this.scanPulse;
@@ -395,11 +450,15 @@ export class Pawnshop3DWorkbench {
       this.laserPlane.material.opacity = 0;
     }
 
-    // Subtle pulse on flaw indicator ring when damaged/fake flaw is exposed
-    if (this.flawRing && this.flawRing.material.opacity > 0) {
-      const s = 1.0 + Math.sin(t * 6.5) * 0.14;
-      this.flawRing.scale.setScalar(s);
-      this.flawRing.lookAt(this.camera.position);
+    for (const child of this.hotspotsGroup.children) {
+      if (child.userData.isHalo) {
+        child.lookAt(this.camera.position);
+        const s = 1.0 + Math.sin(t * 6.0) * 0.16;
+        child.scale.setScalar(s);
+      } else {
+        child.rotation.y = t * 2.4;
+        child.rotation.x = t * 1.3;
+      }
     }
 
     if (this.renderer && this.scene && this.camera) {

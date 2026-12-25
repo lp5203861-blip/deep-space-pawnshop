@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 /**
- * REA / rea-games Verification Harness (scripts/verify.mjs).
- *
- * Modes:
- *  - Default: Runs every golden case in games/deep-space-pawnshop/cases/*.json
- *    through the port runner (ports/web/runner.mjs) and asserts 100% identical
- *    trace + tapeUsed.
- *  - `--break-test`: Intentionally mutates 3 core game rules/constants and proves
- *    that verify catches EVERY single one with an explicit trace diff path!
+ * REA / rea-games Verification Harness (scripts/verify.mjs) — 12 Cases + 6 Mutation Break-Tests.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -97,7 +90,7 @@ if (!isBreakTest) {
   }
   console.log(`\nALL ${caseFiles.length}/${caseFiles.length} REA CASES IDENTICAL (0 diffs).\n`);
 } else {
-  console.log('\n=== REA Break-Test (Proving Verification Harness Catches 3 Intentional Mutations) ===');
+  console.log('\n=== REA Break-Test (Proving Verification Harness Catches 6 Intentional Mutations) ===');
   const mutations = [
     {
       label: 'Mutation 1: Heat cooling off-by-one (18 -> 17/night)',
@@ -113,6 +106,21 @@ if (!isBreakTest) {
       label: 'Mutation 3: Aug Scanner energy cost changed (25 -> 20)',
       targetCase: 'case_04_security_wanted_augs.json',
       overrides: { AUG_SCANNER_ENERGY_COST: 20 },
+    },
+    {
+      label: 'Mutation 4: Makeshift Reactor nightly decay off-by-one (18 -> 19)',
+      targetCase: 'case_09_junker_reactor_modules.json',
+      overrides: { REACTOR_NIGHTLY_DECAY: 19 },
+    },
+    {
+      label: 'Mutation 5: Efficiency Module step changed (16% -> 30%)',
+      targetCase: 'case_09_junker_reactor_modules.json',
+      overrides: { MODULE_EFFICIENCY_STEP_PCT: 30 },
+    },
+    {
+      label: 'Mutation 6: Toxic Phanta purity threshold raised (75% -> 99%)',
+      targetCase: 'case_08_chemistry_cartel_phanta.json',
+      overrides: { PHANTA_TOXIC_PURITY: 99 },
     },
   ];
 
@@ -134,5 +142,5 @@ if (!isBreakTest) {
     console.error('\nBreak-Test FAILED: harness missed one or more mutations.');
     process.exit(1);
   }
-  console.log('\nALL 3/3 INTENTIONAL MUTATIONS CAUGHT WITH EXACT TRACE DIFFS.\n');
+  console.log('\nALL 6/6 INTENTIONAL MUTATIONS CAUGHT WITH EXACT TRACE DIFFS.\n');
 }

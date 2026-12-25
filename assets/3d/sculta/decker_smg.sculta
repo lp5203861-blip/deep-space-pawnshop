@@ -1,0 +1,51 @@
+# Deep Space Pawnshop — Decker 10mm Cyberpunk SMG (德克冲锋枪)
+units("mm")
+
+# Display stand base so weapon rests grounded on turntable
+stand_base = box(180, 48, 10, z0=0)
+  | bevel("vertical", 6, segs=2)
+  | add(box(12, 16, 48, at=(-48, 0, 34)))
+  | add(box(12, 16, 48, at=(48, 0, 34)))
+  | mat("stand_steel", color=(0.18, 0.17, 0.16), metallic=0.80, roughness=0.48)
+
+# Main upper receiver & shroud
+receiver = box(155, 28, 36, at=(0, 0, 82))
+  | bevel("all", 3, segs=1)
+  | mat("gunmetal_receiver", color=(0.22, 0.23, 0.25), metallic=0.86, roughness=0.35)
+
+# Front muzzle barrel & suppressor shroud
+barrel = cyl(9, 68, segs=24, axis="x", at=(106, 0, 86))
+  | mat("barrel_steel", color=(0.38, 0.40, 0.42), metallic=0.92, roughness=0.25)
+
+muzzle_ring = pipe(12, 8.5, 14, segs=20, axis="x", at=(132, 0, 86))
+  | mat("brass_muzzle", color=(0.80, 0.56, 0.22), metallic=0.90, roughness=0.28)
+
+# Angled pistol grip & folding rear stock
+grip = box(26, 22, 62, at=(-44, 0, 44))
+  | rot(0, 14, 0)
+  | bevel("all", 2, segs=1)
+  | mat("grip_polymer", color=(0.14, 0.13, 0.13), metallic=0.20, roughness=0.72)
+
+stock = box(68, 14, 24, at=(-106, 0, 80))
+  | add(box(14, 20, 44, at=(-136, 0, 68)))
+  | bevel("all", 2, segs=1)
+  | mat("stock_frame", color=(0.28, 0.27, 0.26), metallic=0.75, roughness=0.45)
+
+# Extended 10mm box magazine with hazard amber baseplate
+mag = box(22, 18, 72, at=(28, 0, 36))
+  | rot(0, -10, 0)
+  | bevel("vertical", 2, segs=1)
+  | mat("mag_steel", color=(0.16, 0.17, 0.18), metallic=0.82, roughness=0.42)
+
+mag_pad = box(26, 22, 10, at=(34, 0, 4))
+  | mat("amber_pad", color=(0.86, 0.56, 0.16), metallic=0.35, roughness=0.38)
+
+# Top holographic sight rail & crimson optic lens
+optic_body = box(48, 22, 22, at=(8, 0, 111))
+  | bevel("all", 2, segs=1)
+  | mat("optic_hull", color=(0.16, 0.17, 0.19), metallic=0.80, roughness=0.36)
+
+optic_lens = cyl(7, 6, segs=20, axis="x", at=(32, 0, 111))
+  | mat("crimson_sight", color=(0.90, 0.22, 0.18), metallic=0.20, roughness=0.15)
+
+assert grounded(stand_base, 0), "Weapon stand must rest on ground"

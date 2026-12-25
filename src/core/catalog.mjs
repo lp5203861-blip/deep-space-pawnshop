@@ -37,6 +37,7 @@ export function createItem(templateId, nextIdFn, opts = {}, rules) {
     throw new Error(`Unknown item template: ${templateId}`);
   }
   const purity = tpl.isWater ? (opts.purity ?? tpl.defaultPurity ?? 98.2) : null;
+  const chemPurity = tpl.isChem ? (opts.chemPurity ?? tpl.defaultChemPurity ?? 72) : null;
   const isFake = Boolean(opts.isFake);
   const isDamaged = Boolean(opts.isDamaged);
   const isStolen = Boolean(opts.isStolen);
@@ -49,12 +50,22 @@ export function createItem(templateId, nextIdFn, opts = {}, rules) {
     name: tpl.name,
     category: tpl.category,
     sprite: tpl.sprite,
+    model3d: tpl.model3d || 'energy_cell',
     baseValue: tpl.baseValue,
     isWater: Boolean(tpl.isWater),
     isDrink: Boolean(tpl.isDrink),
     isWine: Boolean(tpl.isWine),
+    isBio: Boolean(tpl.isBio),
+    isChem: Boolean(tpl.isChem),
+    isWeapon: Boolean(tpl.isWeapon),
     isScrap: Boolean(tpl.isScrap),
+    isRuinedMachine: Boolean(tpl.isRuinedMachine),
+    isCrate: Boolean(tpl.isCrate),
+    isKeycard: Boolean(tpl.isKeycard),
+    isHackedKeycard: Boolean(tpl.isHackedKeycard),
     purity,
+    chemPurity,
+    geneBoost: Boolean(opts.geneBoost),
     chilled: Boolean(opts.chilled),
     agedLevel: opts.agedLevel ?? 0,
     isFake,
@@ -86,6 +97,21 @@ export function computeItemValue(item, state, rules, opts = {}) {
     if (state.perk === 'hydro_eye') val *= 1.12;
   }
 
+  if (item.isChem && typeof item.chemPurity === 'number') {
+    // Lab Pure (>=90%) pays huge multiplier; diluted Phanta ~62% stays safe high-value
+    if (item.templateId === 'phanta_pill') {
+      val *= item.chemPurity <= rules.PHANTA_TOXIC_PURITY ? 1.35 : 0.9;
+    } else if (item.chemPurity >= 90) {
+      val *= 1.55;
+    } else if (item.chemPurity >= 75) {
+      val *= 1.20;
+    }
+  }
+
+  if (item.geneBoost) {
+    val *= 1.45;
+  }
+
   if (item.chilled && item.isDrink) {
     val *= rules.FRIDGE_DRINK_BONUS;
   }
@@ -97,25 +123,27 @@ export function computeItemValue(item, state, rules, opts = {}) {
   if (item.isDamaged) val *= 0.65;
   if (item.isFake && !opts.ignoreFake) val *= 0.25;
 
-  if (item.isContraband) {
+  // Firearms Permit allows legal weapon sales without contraband arrest, with legit market markup
+  const treatedAsContraband = item.isContraband && !(item.isWeapon && state.hasFirearmsPermit);
+  if (treatedAsContraband) {
     const tierBoost = item.baseValue >= 400 ? rules.CONTRABAND_MARKUP_MAX : (item.baseValue >= 300 ? 1.85 : rules.CONTRABAND_MARKUP_MIN);
     val *= tierBoost;
+  } else if (item.isWeapon && state.hasFirearmsPermit) {
+    val *= 1.35;
   }
 
-  // Market Event boost
   if (state.activeEvent && state.activeEvent.categoryBoost) {
     const mult = state.activeEvent.categoryBoost[item.category];
     if (mult) val *= mult;
   }
 
-  // Faction perks (+60 standing)
-  if ((item.isWater || item.isWine) && state.factions.upperLevels >= 60) {
+  if ((item.isWater || item.isWine || item.templateId === 'neon_koi') && state.factions.upperLevels >= 60) {
     val *= 1.15;
   }
-  if (item.isContraband && state.factions.blackMarket >= 60) {
+  if (treatedAsContraband && state.factions.blackMarket >= 60) {
     val *= 1.15;
   }
-  if (item.templateId === 'stim_dream_dust' && state.factions.cartel >= 60) {
+  if (item.isChem && state.factions.cartel >= 60) {
     val *= 1.25;
   }
 
@@ -125,10 +153,15 @@ export function computeItemValue(item, state, rules, opts = {}) {
 
 /**
  * Upgrade water purity by one tier overnight (Water Purifier).
+ * With Quality module installed, jumps straight higher toward 99.95% Pure Water.
  */
-export function upgradeWaterPurity(item, rules) {
+export function upgradeWaterPurity(item, rules, qualityMod = 0) {
   if (!item.isWater || typeof item.purity !== 'number') return false;
   const t = rules.WATER_PURITY_THRESHOLDS;
+  if (qualityMod >= 2 && item.purity >= t[2]) {
+    item.purity = 99.95;
+    return true;
+  }
   if (item.purity < t[1]) { item.purity = 93.5; return true; }
   if (item.purity < t[2]) { item.purity = 97.2; return true; }
   if (item.purity < t[3]) { item.purity = 98.5; return true; }
@@ -139,21 +172,22 @@ export function upgradeWaterPurity(item, rules) {
 
 const CUSTOMER_ARCHETYPES = [
   { id: 'lower_worker', name: '下层管道工', faction: 'lowerLevels', palette: 'rust', baseBudget: 180, dailyGrowth: 3, traits: ['urgent', 'fair'], lines: ['刚领了微薄工钱，老板给个实在价吧。', '这玩意在通风管道里捡的，能换几个信用点？'] },
-  { id: 'upper_collector', name: '上层收藏家', faction: 'upperLevels', palette: 'teal', baseBudget: 420, dailyGrowth: 5, traits: ['picky', 'wealthy'], lines: ['下层的空气真呛人，把你最好的货拿出来。', '如果是 99.9% 纯净水或真古董，钱不是问题。'] },
-  { id: 'shady_merchant', name: '黑市掮客', faction: 'blackMarket', palette: 'crimson', baseBudget: 310, dailyGrowth: 4, traits: ['shrewd', 'shady'], lines: ['别问货从哪来的，问就是「可能是偷的」。', '手里有烫手的货吗？我只收真家伙。'] },
-  { id: 'station_engineer', name: '空间站工程师', faction: 'lowerLevels', palette: 'amber', baseBudget: 280, dailyGrowth: 4, traits: ['expert', 'fair'], lines: ['主甲板电压又不稳了，顺路来看看芯片和电池。', '我对序列号很敏感，别想拿假货糊弄我。'] },
-  { id: 'rebel_courier', name: '反抗军信使', faction: 'revolution', palette: 'olive', baseBudget: 260, dailyGrowth: 3, traits: ['urgent', 'shady'], lines: ['嘘……我们需要疫苗、纯净水，或者能防身的家伙。', '安保部最近查得紧，快点成交。'] },
-  { id: 'foodie_tourist', name: '轨道观光客', faction: 'upperLevels', palette: 'gold', baseBudget: 520, dailyGrowth: 2, traits: ['generous', 'naive'], lines: ['哇，这就是传说中的下层复古当铺吗！', '冰镇饮料或陈酿红酒，只要品相好我就买单！'] },
-  { id: 'dr_jackson', name: '杰克逊博士 (Dr. Jackson)', faction: 'lowerLevels', palette: 'doctor', baseBudget: 450, dailyGrowth: 4, traits: ['expert'], isDrJackson: true, lines: ['需要新设备还是零件？顺便一提，别想把刚从我这买的东西加价卖回给我。'] },
+  { id: 'upper_collector', name: '上层收藏家', faction: 'upperLevels', palette: 'teal', baseBudget: 440, dailyGrowth: 5, traits: ['picky', 'wealthy'], lines: ['下层的空气真呛人，把你最好的货拿出来。', '如果是 99.9% 纯净水、霓虹锦鲤或真古董，钱不是问题。'] },
+  { id: 'shady_merchant', name: '黑市掮客', faction: 'blackMarket', palette: 'crimson', baseBudget: 340, dailyGrowth: 4, traits: ['shrewd', 'shady'], lines: ['别问货从哪来的，问就是「可能是偷的」。', '手里有梦境粉尘、破解卡或枪械吗？我只收真家伙。'] },
+  { id: 'station_engineer', name: '空间站工程师', faction: 'lowerLevels', palette: 'amber', baseBudget: 300, dailyGrowth: 4, traits: ['expert', 'fair'], lines: ['主甲板电压又不稳了，顺路来看看芯片、电池和元件。', '我对序列号很敏感，别想拿假货糊弄我。'] },
+  { id: 'rebel_courier', name: '反抗军信使', faction: 'revolution', palette: 'olive', baseBudget: 290, dailyGrowth: 3, traits: ['urgent', 'shady'], lines: ['嘘……我们需要疫苗、弹药、纯净水，或者能防身的家伙。', '安保部最近查得紧，快点成交。'] },
+  { id: 'foodie_tourist', name: '轨道观光客', faction: 'upperLevels', palette: 'gold', baseBudget: 540, dailyGrowth: 2, traits: ['generous', 'naive'], lines: ['哇，这就是传说中的下层复古当铺吗！', '冰镇饮料、巨型营养果或陈酿红酒，品相好我就买单！'] },
+  { id: 'dr_jackson', name: '杰克逊博士 (Dr. Jackson)', faction: 'lowerLevels', palette: 'doctor', baseBudget: 480, dailyGrowth: 4, traits: ['expert'], isDrJackson: true, lines: ['需要新零件还是补给箱？顺便一提，别想把刚从我这买的东西加价卖回给我。'] },
 ];
 
 const SELLER_POOL_BY_CATEGORY = {
-  everyday: ['hemingway_pack', 'food_stamp', 'ration_tin'],
+  everyday: ['hemingway_pack', 'food_stamp', 'ration_tin', 'mineral_tab'],
   water: ['water_gutter', 'water_rust', 'water_ghost', 'water_base', 'synth_soda'],
-  medical: ['immunivax', 'med_gel'],
-  tech: ['energy_cell_empty', 'scrap_metal', 'broken_module', 'refined_chip', 'optic_implant'],
+  medical: ['immunivax', 'med_gel', 'coffee_bean', 'dream_cap'],
+  bio: ['cyber_rat', 'nutrifruit', 'dream_cap', 'coffee_bean', 'station_tilapia'],
+  tech: ['energy_cell_empty', 'scrap_metal', 'electronic_parts', 'broken_module', 'ruined_machine_s', 'refined_chip', 'optic_implant', 'supply_crate', 'access_keycard', 'chem_solvent'],
   luxury: ['station_wine', 'antique_watch'],
-  contraband: ['stim_dream_dust', 'decker_smg', 'stolen_sec_rig', 'crypto_key'],
+  contraband: ['stim_dream_dust', 'decker_smg', 'double_shotgun', 'stolen_sec_rig', 'crypto_key', 'hacked_keycard'],
 };
 
 /**
@@ -171,7 +205,6 @@ export function generateDailyQueue(state, rng, nextIdFn, rules) {
 
   const queue = [];
 
-  // Chance of a Security Officer or Fake Cop inspection (from Day 3+)
   const baseInspectChance = state.day >= 3
     ? Math.min(0.65, (0.18 + state.crimeValue * 0.004) * (state.activeEvent?.inspectionBoost ?? 1) * (state.factions.security >= 60 ? 0.7 : 1))
     : 0;
@@ -190,16 +223,12 @@ export function generateDailyQueue(state, rng, nextIdFn, rules) {
     }
   }
 
-  // Chance of a Wanted Fugitive visiting (from Day 2+)
   const remainingWanted = WANTED_LIST.filter(w => !w.isFakeCop && !state.capturedWantedIds.includes(w.id));
   const hasWanted = state.day >= 2 && remainingWanted.length > 0 && rng.chance(0.32);
   const chosenWanted = hasWanted ? rng.pick(remainingWanted) : null;
-
-  // Chance of a disguised hostile Aug visiting (from Day 4+)
   const hasAug = state.day >= 4 && rng.chance(0.24);
 
   for (let i = 0; i < totalSlots; i++) {
-    // Inject special inspection encounter in middle of queue
     if (hasInspection && i === Math.floor(totalSlots / 2)) {
       const isFake = inspectionVariant === 'fake_cop';
       queue.push({
@@ -227,7 +256,6 @@ export function generateDailyQueue(state, rng, nextIdFn, rules) {
       continue;
     }
 
-    // Decide whether this customer wants to BUY from player or SELL to player
     const sellablePool = [...state.displayCase, ...state.inventory];
     const buyProbability = sellablePool.length > 0 ? Math.min(0.62, 0.30 + state.displayCase.length * 0.08) : 0;
     const isBuyer = rng.chance(buyProbability);
@@ -241,7 +269,6 @@ export function generateDailyQueue(state, rng, nextIdFn, rules) {
     const budget = Math.round((archetype.baseBudget + budgetGrowth + rng.int(-30, 70)) * mirageMult);
 
     if (isBuyer && sellablePool.length > 0) {
-      // Display case items have 3x pull weight!
       const weightedItems = sellablePool.map(it => ({
         value: it,
         weight: state.displayCase.some(d => d.uid === it.uid) ? 3 : 1,
@@ -284,8 +311,8 @@ export function generateDailyQueue(state, rng, nextIdFn, rules) {
         rounds: 0,
       });
     } else {
-      // Customer wants to SELL an item to the player
-      const categories = Object.keys(SELLER_POOL_BY_CATEGORY);
+      // Exact Junker Update feature: Out-of-Stock Neon Sign blocks unwanted seller category!
+      const categories = Object.keys(SELLER_POOL_BY_CATEGORY).filter(cat => cat !== state.outOfStockNeon);
       const weightedCats = categories.map(cat => ({
         value: cat,
         weight: (state.activeNeonSign === cat ? 4.5 : 1) * (cat === 'contraband' ? (state.day >= 2 ? 1.1 : 0.25) : 1),

@@ -1,0 +1,34 @@
+# Deep Space Pawnshop — DNA Gene Manipulator (基因改造仪)
+units("mm")
+
+# Heavy octagonal scientific base deck
+base_deck = cyl(78, 24, segs=8, z0=0)
+  | bevel("top_rim", 3, segs=1)
+  | mat("lab_base", color=(0.18, 0.20, 0.22), metallic=0.82, roughness=0.40)
+
+# Central glowing bio-stasis incubation cylinder
+bio_chamber = cyl(36, 146, segs=32, z0=24)
+  | mat("bio_glow_teal", color=(0.22, 0.84, 0.72), metallic=0.12, roughness=0.10)
+
+# Tilted golden DNA emitter rings wrapping symmetrically around the bio-chamber
+helix_rings = (torus(43, 3.4, segs=28, rings=10) | rot(18, 0, 0) | move(0, 0, 62))
+  | add(torus(43, 3.4, segs=28, rings=10) | rot(-18, 0, 0) | move(0, 0, 100))
+  | add(torus(43, 3.4, segs=28, rings=10) | rot(18, 0, 0) | move(0, 0, 138))
+  | mat("dna_amber", color=(0.95, 0.68, 0.20), metallic=0.45, roughness=0.22)
+
+# Three heavy vertical gantry pylons around incubation tube
+pylons = box(14, 18, 158, at=(0, -54, 102))
+  | add(box(14, 18, 158, at=(-48, 28, 102)))
+  | add(box(14, 18, 158, at=(48, 28, 102)))
+  | bevel("all", 2, segs=1)
+  | mat("gantry_steel", color=(0.38, 0.40, 0.42), metallic=0.88, roughness=0.30)
+
+# Overhead gene-laser emitter crown
+top_crown = cyl(68, 26, segs=8, z0=170)
+  | bevel("all", 3, segs=1)
+  | mat("crown_gunmetal", color=(0.20, 0.22, 0.24), metallic=0.84, roughness=0.36)
+
+laser_emitter = cone(20, 8, 18, segs=24, z0=196)
+  | mat("brass_emitter", color=(0.82, 0.60, 0.22), metallic=0.92, roughness=0.22)
+
+assert grounded(base_deck, 0), "DNA manipulator base must rest flush on ground"

@@ -1,0 +1,43 @@
+# Deep Space Pawnshop — Underground Chemistry Reaction Rig (化学反应台)
+units("mm")
+
+# Digital hotplate burner chassis
+hotplate = box(140, 120, 26, z0=0)
+  | bevel("vertical", 8, segs=2)
+  | bevel("top_rim", 2, segs=1)
+  | mat("lab_chassis", color=(0.19, 0.20, 0.22), metallic=0.78, roughness=0.42)
+
+# Glowing ceramic heating coil pad
+heater_pad = cyl(44, 6, segs=32, z0=26)
+  | mat("heater_glow", color=(0.88, 0.32, 0.16), metallic=0.20, roughness=0.30)
+
+# Erlenmeyer reaction flask body & glowing amber Dream Dust extract
+flask_liquid = cone(40, 16, 76, segs=32, z0=32)
+  | mat("dream_extract", color=(0.92, 0.56, 0.18), metallic=0.14, roughness=0.12)
+
+flask_neck = pipe(17, 13, 46, segs=28, z0=104)
+  | mat("lab_glass", color=(0.76, 0.88, 0.90), metallic=0.10, roughness=0.10)
+
+stopper = cyl(15, 16, segs=24, z0=146)
+  | mat("rubber_stopper", color=(0.22, 0.20, 0.20), metallic=0.10, roughness=0.80)
+
+# Vertical support retort rod & clamp + distillation coil tube
+retort_rod = cyl(4.5, 190, segs=16, at=(-52, 36, 118))
+  | add(box(58, 10, 10, at=(-24, 36, 132)))
+  | mat("chrome_stand", color=(0.72, 0.74, 0.76), metallic=0.94, roughness=0.18)
+
+condenser_pipe = tube([(0, 0, 160), (0, 0, 184), (56, 0, 184), (56, 0, 96)], r=5)
+  | mat("copper_coil", color=(0.80, 0.48, 0.24), metallic=0.92, roughness=0.22)
+
+# Collection vial on right side
+collect_vial = cyl(18, 66, segs=24, at=(56, 0, 59))
+  | mat("lab_pure_teal", color=(0.24, 0.82, 0.68), metallic=0.14, roughness=0.12)
+
+# Front temperature readout & dial knob
+temp_screen = box(42, 4, 14, at=(-20, -61, 14))
+  | mat("temp_led", color=(0.24, 0.84, 0.70), metallic=0.10, roughness=0.16)
+
+temp_knob = cyl(7, 8, segs=20, axis="y", at=(36, -62, 14))
+  | mat("brass_knob", color=(0.84, 0.62, 0.22), metallic=0.88, roughness=0.28)
+
+assert grounded(hotplate, 0), "Chemistry rig hotplate must sit flush on ground"

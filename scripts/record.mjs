@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 /**
- * REA Golden Trace Recorder (scripts/record.mjs).
- * Executes 6 canonical test scenarios covering every major mechanic in GAME.md,
- * records the exact RNG tape + input stream + trace snapshots, and writes
- * games/deep-space-pawnshop/cases/*.json.
+ * REA Golden Trace Recorder (scripts/record.mjs) — Full 12-Case Suite.
+ * Covers every core & expanded subsystem in Deep Space Pawnshop (1.0 + Junker + Xmas Update).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,14 +35,7 @@ function recordScenario(name, seed, config, driverFn) {
     rules: buildRules(config.ruleOverrides || {}),
   });
 
-  const out = {
-    name,
-    seed,
-    config,
-    tape: rng.getTape(),
-    inputs,
-    trace,
-  };
+  const out = { name, seed, config, tape: rng.getTape(), inputs, trace };
   const filePath = path.join(CASES_DIR, `${name}.json`);
   fs.writeFileSync(filePath, JSON.stringify(out, null, 2));
   console.log(`Recorded ${name}: ${inputs.length} steps, ${out.tape.length} tape draws -> end day=${state.day}, phase=${state.phase}, credits=${state.credits}, ending=${state.endingId}`);
@@ -87,7 +78,6 @@ recordScenario('case_01_week1_rent_survival', 1001, { scenarioId: 'apprentice', 
   dispatch({ type: 'START_NIGHT' });
   dispatch({ type: 'END_NIGHT', choice: 'sleep' });
 
-  // Sleep through Days 2..7 with sufficient cash (>200) so Day 7 rent is PAID and escalates 200 -> 210!
   for (let d = 2; d <= 7; d++) {
     dispatch({ type: 'START_NIGHT' });
     dispatch({ type: 'END_NIGHT', choice: 'sleep' });
@@ -96,56 +86,35 @@ recordScenario('case_01_week1_rent_survival', 1001, { scenarioId: 'apprentice', 
 
 // Case 2: Contraband & Stolen Heat Cooling (-18/night), Smuggler's Bay protection, Display Case Instant Arrest
 recordScenario('case_02_contraband_heat_cooling', 2002, { scenarioId: 'chemist', difficulty: 'normal' }, ({ getState, dispatch, rules }) => {
-  // Chemist starts with stim_dream_dust (contraband) & smuggler_bay
   const contrabandItem = getState().inventory.find(it => it.isContraband);
   dispatch({ type: 'MOVE_TO_SMUGGLER_BAY', itemUid: contrabandItem.uid });
-
-  // Inject a seller with a Tier-3 stolen item (80 heat)
   dispatch({ type: 'OPEN_SHUTTER' });
+
   let fakeId = 900;
   const hotItem = createItem('optic_implant', () => fakeId++, { isStolen: true, heat: 80 }, rules);
   dispatch({
     type: 'INJECT_CUSTOMER',
     customer: {
-      uid: 'cust_hot_seller',
-      role: 'seller',
-      intent: 'sell_to_player',
-      name: '深夜销赃客',
-      faction: 'blackMarket',
-      palette: 'crimson',
-      offeredItem: hotItem,
-      currentOffer: 140,
-      reservationPrice: 120,
-      patience: 3,
-      maxPatience: 3,
-      rounds: 0,
+      uid: 'cust_hot_seller', role: 'seller', intent: 'sell_to_player', name: '深夜销赃客',
+      faction: 'blackMarket', palette: 'crimson', offeredItem: hotItem,
+      currentOffer: 140, reservationPrice: 120, patience: 3, maxPatience: 3, rounds: 0,
     },
   });
   dispatch({ type: 'USE_TOOL', toolId: 'contraband' });
   dispatch({ type: 'HAGGLE_OFFER', price: 130 });
 
-  // Hide the newly bought hot item in Smuggler's Bay BEFORE the inspector arrives!
   const boughtHot = getState().inventory.find(it => it.heat > 0);
   dispatch({ type: 'MOVE_TO_SMUGGLER_BAY', itemUid: boughtHot.uid });
 
-  // Inject normal Security Officer: both contraband & hot item are safely hidden in smugglerBay!
   dispatch({
     type: 'INJECT_CUSTOMER',
     customer: {
-      uid: 'cust_sec_check',
-      role: 'inspector',
-      inspectorVariant: 'normal',
-      name: '空间站安保巡查官',
-      faction: 'security',
-      palette: 'security',
-      bribeCost: 120,
-      patience: 3,
-      maxPatience: 3,
+      uid: 'cust_sec_check', role: 'inspector', inspectorVariant: 'normal',
+      name: '空间站安保巡查官', faction: 'security', palette: 'security', bribeCost: 120, patience: 3, maxPatience: 3,
     },
   });
   dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
 
-  // Reject remaining customers & sleep 2 nights to verify exact -18 heat cooling per night (80 -> 62 -> 44)
   while (getState().phase === 'OPEN' && getState().queue.length > 0) {
     const c = getState().queue[0];
     if (c.role === 'inspector' || c.role === 'fake_cop') dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
@@ -156,7 +125,6 @@ recordScenario('case_02_contraband_heat_cooling', 2002, { scenarioId: 'chemist',
   dispatch({ type: 'START_NIGHT' });
   dispatch({ type: 'END_NIGHT', choice: 'sleep' });
 
-  // Now test Display Case Contraband Trap -> Instant Arrest!
   const bayContraband = getState().smugglerBay.find(it => it.isContraband);
   dispatch({ type: 'REMOVE_FROM_SMUGGLER_BAY', itemUid: bayContraband.uid });
   dispatch({ type: 'STOCK_DISPLAY', itemUid: bayContraband.uid });
@@ -189,70 +157,25 @@ recordScenario('case_04_security_wanted_augs', 4004, { scenarioId: 'apprentice',
 
   dispatch({
     type: 'INJECT_CUSTOMER',
-    customer: {
-      uid: 'cust_odin',
-      role: 'wanted',
-      intent: 'sell_to_player',
-      name: '码头搬运工 (奥丁?)',
-      faction: 'revolution',
-      palette: 'olive',
-      wantedId: 'odin',
-      isAug: false,
-      patience: 3,
-      maxPatience: 3,
-    },
+    customer: { uid: 'cust_odin', role: 'wanted', intent: 'sell_to_player', name: '码头搬运工 (奥丁?)', faction: 'revolution', palette: 'olive', wantedId: 'odin', isAug: false, patience: 3, maxPatience: 3 },
   });
   dispatch({ type: 'CALL_SECURITY' });
 
   dispatch({
     type: 'INJECT_CUSTOMER',
-    customer: {
-      uid: 'cust_fake_cop',
-      role: 'fake_cop',
-      inspectorVariant: 'fake_cop',
-      name: '巡查官「灰衣」',
-      faction: 'security',
-      palette: 'fake_cop',
-      wantedId: 'fake_cop',
-      bribeCost: 130,
-      isAug: false,
-      patience: 3,
-      maxPatience: 3,
-    },
+    customer: { uid: 'cust_fake_cop', role: 'fake_cop', inspectorVariant: 'fake_cop', name: '巡查官「灰衣」', faction: 'security', palette: 'fake_cop', wantedId: 'fake_cop', bribeCost: 130, isAug: false, patience: 3, maxPatience: 3 },
   });
   dispatch({ type: 'CALL_SECURITY' });
 
   dispatch({
     type: 'INJECT_CUSTOMER',
-    customer: {
-      uid: 'cust_shady',
-      role: 'inspector',
-      inspectorVariant: 'shady',
-      name: '治安官伦 (贪腐)',
-      faction: 'security',
-      palette: 'security',
-      bribeCost: 122,
-      isAug: false,
-      patience: 3,
-      maxPatience: 3,
-    },
+    customer: { uid: 'cust_shady', role: 'inspector', inspectorVariant: 'shady', name: '治安官伦 (贪腐)', faction: 'security', palette: 'security', bribeCost: 122, isAug: false, patience: 3, maxPatience: 3 },
   });
   dispatch({ type: 'RESOLVE_INSPECTION', mode: 'bribe' });
 
   dispatch({
     type: 'INJECT_CUSTOMER',
-    customer: {
-      uid: 'cust_aug',
-      role: 'aug',
-      intent: 'buy_from_player',
-      name: '失控改造人',
-      faction: 'lowerLevels',
-      palette: 'aug',
-      isAug: true,
-      augScanned: false,
-      patience: 3,
-      maxPatience: 3,
-    },
+    customer: { uid: 'cust_aug', role: 'aug', intent: 'buy_from_player', name: '失控改造人', faction: 'lowerLevels', palette: 'aug', isAug: true, augScanned: false, patience: 3, maxPatience: 3 },
   });
   dispatch({ type: 'USE_TOOL', toolId: 'aug_scanner' });
   dispatch({ type: 'SHOOT_AUG' });
@@ -260,7 +183,7 @@ recordScenario('case_04_security_wanted_augs', 4004, { scenarioId: 'apprentice',
 
 // Case 5: Scavenging traffic penalty, Power Bill & Recharger, Cash Buyout + Phase 2 Victory
 recordScenario('case_05_scavenge_power_buyout', 5005, {
-  scenarioId: 'scavenger',
+  scenarioId: 'junker',
   difficulty: 'cozy',
   ruleOverrides: { DEED_BASE: { cozy: 1200, normal: 12000, hard: 14000, redInk: 16000 } },
 }, ({ getState, dispatch }) => {
@@ -269,7 +192,6 @@ recordScenario('case_05_scavenge_power_buyout', 5005, {
   dispatch({ type: 'START_NIGHT' });
   dispatch({ type: 'END_NIGHT', choice: 'scavenge' });
 
-  // Open day 2 to verify scavengedLastNight traffic penalty (-2 customers)
   dispatch({ type: 'OPEN_SHUTTER' });
   while (getState().phase === 'OPEN' && getState().queue.length > 0) {
     const c = getState().queue[0];
@@ -279,21 +201,11 @@ recordScenario('case_05_scavenge_power_buyout', 5005, {
   dispatch({ type: 'START_NIGHT' });
   dispatch({ type: 'END_NIGHT', choice: 'sleep' });
 
-  // Earn buyout + Phase 2 funding via Aug neutralizations (+150 each) & cartel wanted bounties (no fatal blackMarket penalty!)
   dispatch({ type: 'OPEN_SHUTTER' });
   for (let i = 0; i < 15; i++) {
     dispatch({
       type: 'INJECT_CUSTOMER',
-      customer: {
-        uid: `cust_bounty_${i}`,
-        role: 'wanted',
-        name: '13区通缉逃犯',
-        faction: 'cartel',
-        wantedId: 'dr_sable',
-        isAug: false,
-        patience: 3,
-        maxPatience: 3,
-      },
+      customer: { uid: `cust_bounty_${i}`, role: 'wanted', name: '13区通缉逃犯', faction: 'cartel', wantedId: 'dr_sable', isAug: false, patience: 3, maxPatience: 3 },
     });
     dispatch({ type: 'CALL_SECURITY' });
   }
@@ -303,7 +215,6 @@ recordScenario('case_05_scavenge_power_buyout', 5005, {
     else dispatch({ type: 'REJECT_CUSTOMER' });
   }
   dispatch({ type: 'PAY_BUYOUT' });
-  // Advance Phase 2 Underground Exchange Control to 100% -> VICTORY_PHASE2
   for (let k = 0; k < 4; k++) {
     dispatch({ type: 'INVEST_PHASE2', factionId: 'security' });
   }
@@ -317,4 +228,179 @@ recordScenario('case_06_loss_endings', 6006, { scenarioId: 'rock_bottom', diffic
     dispatch({ type: 'START_NIGHT' });
     dispatch({ type: 'END_NIGHT', choice: 'sleep' });
   }
+});
+
+// Case 7: Rat Ranching + Hydroponics (Kotton) + Fish Tank (Electric Eels) + DNA Manipulator
+recordScenario('case_07_rats_hydro_fish_dna', 7007, { scenarioId: 'rat_wrangler', difficulty: 'cozy' }, ({ getState, dispatch }) => {
+  // Earn starter capital via wanted bounties so we can buy Hydroponics, Water License, Fish Tank, DNA Splicer
+  dispatch({ type: 'OPEN_SHUTTER' });
+  for (let i = 0; i < 6; i++) {
+    dispatch({
+      type: 'INJECT_CUSTOMER',
+      customer: { uid: `cust_bio_fund_${i}`, role: 'wanted', name: '通缉逃犯', faction: 'cartel', wantedId: 'dr_sable', isAug: false, patience: 3, maxPatience: 3 },
+    });
+    dispatch({ type: 'CALL_SECURITY' });
+  }
+  while (getState().phase === 'OPEN' && getState().queue.length > 0) {
+    const c = getState().queue[0];
+    if (c.role === 'inspector' || c.role === 'fake_cop') dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
+    else dispatch({ type: 'REJECT_CUSTOMER' });
+  }
+
+  dispatch({ type: 'BUY_PERMIT', kind: 'water' });
+  dispatch({ type: 'BUY_MACHINE', machineId: 'hydroponics' });
+  dispatch({ type: 'BUY_MACHINE', machineId: 'fish_tank' });
+  dispatch({ type: 'BUY_MACHINE', machineId: 'dna_manipulator' });
+  dispatch({ type: 'BUY_ENERGY_CELL', mk2: true });
+
+  // Operate Rats, Hydroponics (Kotton + mineral + DNA), Fish Tank (Electric Eels + DNA)
+  dispatch({ type: 'RAT_ACTION', subAction: 'feed' });
+  dispatch({ type: 'RAT_ACTION', subAction: 'clean' });
+  dispatch({ type: 'HYDRO_ACTION', subAction: 'plant', cropId: 'kotton_bale' });
+  dispatch({ type: 'HYDRO_ACTION', subAction: 'add_mineral' });
+  dispatch({ type: 'DNA_SPLICE', target: 'hydroponics' });
+  dispatch({ type: 'FISH_ACTION', subAction: 'stock', species: 'electric_eel' });
+  dispatch({ type: 'DNA_SPLICE', target: 'fishTank' });
+
+  for (let n = 0; n < 3; n++) {
+    dispatch({ type: 'START_NIGHT' });
+    dispatch({ type: 'END_NIGHT', choice: 'sleep' });
+    if (getState().phase === 'SETUP') {
+      dispatch({ type: 'RAT_ACTION', subAction: 'feed' });
+      dispatch({ type: 'FISH_ACTION', subAction: 'feed' });
+    }
+  }
+  dispatch({ type: 'RAT_ACTION', subAction: 'harvest' });
+});
+
+// Case 8: Underground Chemistry (Nightmare 50C cap, Dream Dust, Cartel Weekly Quota) + Toxic Phanta >75% Shutdown Ending
+recordScenario('case_08_chemistry_cartel_phanta', 8008, { scenarioId: 'chemist', difficulty: 'normal' }, ({ getState, dispatch }) => {
+  // 1. Overheat Nightmare Cap at 58°C (>50°C ruins batch!)
+  dispatch({ type: 'CHEM_CRAFT', recipeId: 'nightmare_dust', tempC: 58 });
+  // 2. Proper Dream Dust craft at 65°C
+  dispatch({ type: 'CHEM_CRAFT', recipeId: 'dream_dust', tempC: 65 });
+  // 3. Undiluted Toxic Phanta (>75% purity!)
+  dispatch({ type: 'CHEM_CRAFT', recipeId: 'phanta_pill', tempC: 60, diluteToSafe: false });
+
+  // Sleep through Day 7 so Sector 13 Cartel collects weekly Dream Dust quota & pays stipend!
+  for (let d = 1; d <= 7; d++) {
+    dispatch({ type: 'START_NIGHT' });
+    dispatch({ type: 'END_NIGHT', choice: 'sleep' });
+  }
+
+  // Now open shutter and sell the undiluted Toxic Phanta (>75%) to a buyer -> triggers toxic_phanta_shutdown!
+  const toxicPill = getState().inventory.find(it => it.templateId === 'phanta_pill');
+  dispatch({ type: 'OPEN_SHUTTER' });
+  dispatch({
+    type: 'INJECT_CUSTOMER',
+    customer: {
+      uid: 'cust_phanta_buyer', role: 'buyer', intent: 'buy_from_player', name: '下层瘾君子',
+      faction: 'blackMarket', palette: 'crimson', targetItemUid: toxicPill.uid,
+      currentOffer: 450, reservationPrice: 520, patience: 3, maxPatience: 3, rounds: 0,
+    },
+  });
+  dispatch({ type: 'ACCEPT_CURRENT_OFFER' });
+});
+
+// Case 9: Junker Machines (Module Efficiency Formula, Recycler, Deconstructor, Ammo Press) + Reactor Meltdown Ending
+recordScenario('case_09_junker_reactor_modules', 9009, { scenarioId: 'junker', difficulty: 'normal' }, ({ getState, dispatch }) => {
+  // Install Efficiency Module (-16%) on Furnace (8 -> floor(8 - 8*0.16) = 6 energy!)
+  dispatch({ type: 'INSTALL_MODULE', machineId: 'furnace', modType: 'efficiency' });
+  dispatch({ type: 'BUY_MACHINE', machineId: 'deconstructor' });
+  // Do NOT repair Makeshift Reactor: integrity 100 -> 82 -> 64 -> 46 -> 28 -> 10 -> 0 (MELTDOWN on night 6!)
+  for (let d = 1; d <= 7; d++) {
+    if (getState().phase === 'GAME_OVER') break;
+    dispatch({ type: 'START_NIGHT' });
+    dispatch({ type: 'END_NIGHT', choice: 'sleep' });
+  }
+});
+
+// Case 10: Supply Crates + Keycard Opening + Appraisal Board Job + Underground Exchange + Vending Machine
+recordScenario('case_10_crates_appraisal_exchange', 1010, { scenarioId: 'apprentice', difficulty: 'cozy' }, ({ getState, dispatch, rules }) => {
+  dispatch({ type: 'OPEN_SHUTTER' });
+  // Submit exact appraisal estimate for today's certified appraisal contract
+  const job = getState().dailyAppraisal;
+  dispatch({ type: 'SUBMIT_APPRAISAL', estimate: job.trueValue });
+
+  // Trade on Underground Exchange (buy 1 share of H2O-99, earn funds, buy Vending Machine)
+  dispatch({ type: 'EXCHANGE_TRADE', tickerId: 'ex_water', side: 'buy' });
+
+  // Inject seller selling Supply Crate & Keycard
+  let fakeId = 700;
+  const crate = createItem('supply_crate', () => fakeId++, {}, rules);
+  const keycard = createItem('access_keycard', () => fakeId++, {}, rules);
+  dispatch({
+    type: 'INJECT_CUSTOMER',
+    customer: { uid: 'cust_crate', role: 'seller', intent: 'sell_to_player', name: '黑市走私客', faction: 'blackMarket', palette: 'crimson', offeredItem: crate, currentOffer: 120, reservationPrice: 100, patience: 3, maxPatience: 3, rounds: 0 },
+  });
+  dispatch({ type: 'ACCEPT_CURRENT_OFFER' });
+  dispatch({
+    type: 'INJECT_CUSTOMER',
+    customer: { uid: 'cust_key', role: 'seller', intent: 'sell_to_player', name: '安保后勤', faction: 'lowerLevels', palette: 'amber', offeredItem: keycard, currentOffer: 70, reservationPrice: 60, patience: 3, maxPatience: 3, rounds: 0 },
+  });
+  dispatch({ type: 'ACCEPT_CURRENT_OFFER' });
+
+  // Open Supply Crate with Keycard!
+  dispatch({ type: 'OPEN_SUPPLY_CRATE' });
+
+  while (getState().phase === 'OPEN' && getState().queue.length > 0) {
+    const c = getState().queue[0];
+    if (c.role === 'inspector' || c.role === 'fake_cop') dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
+    else dispatch({ type: 'REJECT_CUSTOMER' });
+  }
+  dispatch({ type: 'BUY_MACHINE', machineId: 'vending_machine' });
+  dispatch({ type: 'START_NIGHT' });
+  dispatch({ type: 'END_NIGHT', choice: 'sleep' });
+  dispatch({ type: 'EXCHANGE_TRADE', tickerId: 'ex_water', side: 'sell' });
+});
+
+// Case 11: Power Service Checkbox + Firearms Permit Legal Weapon Display + Out-of-Stock Neon Sign
+recordScenario('case_11_power_service_firearms', 1111, { scenarioId: 'apprentice', difficulty: 'cozy' }, ({ getState, dispatch, rules }) => {
+  dispatch({ type: 'TOGGLE_POWER_SERVICE' }); // Turn OFF power service -> saves bill, stops chargers
+  dispatch({ type: 'TOGGLE_OUT_OF_STOCK_NEON', category: 'everyday' });
+  dispatch({ type: 'BUY_PERMIT', kind: 'firearms' });
+
+  // Acquire Decker SMG and place it in Display Case -> LEGAL with Firearms Permit (NO instant arrest!)
+  dispatch({ type: 'OPEN_SHUTTER' });
+  let fakeId = 800;
+  const smg = createItem('decker_smg', () => fakeId++, {}, rules);
+  dispatch({
+    type: 'INJECT_CUSTOMER',
+    customer: { uid: 'cust_gun', role: 'seller', intent: 'sell_to_player', name: '军火商', faction: 'blackMarket', palette: 'crimson', offeredItem: smg, currentOffer: 250, reservationPrice: 220, patience: 3, maxPatience: 3, rounds: 0 },
+  });
+  dispatch({ type: 'ACCEPT_CURRENT_OFFER' });
+
+  while (getState().phase === 'OPEN' && getState().queue.length > 0) {
+    const c = getState().queue[0];
+    if (c.role === 'inspector' || c.role === 'fake_cop') dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
+    else dispatch({ type: 'REJECT_CUSTOMER' });
+  }
+
+  const ownedSmg = getState().inventory.find(it => it.templateId === 'decker_smg');
+  dispatch({ type: 'STOCK_DISPLAY', itemUid: ownedSmg.uid });
+  dispatch({ type: 'START_NIGHT' });
+  dispatch({ type: 'END_NIGHT', choice: 'sleep' });
+});
+
+// Case 12: Wild's Favor Discount + Commercial PSU Doubling Recharger + Power Line Hijack
+recordScenario('case_12_wild_favor_commercial_psu', 1212, { scenarioId: 'water_merchant', difficulty: 'cozy' }, ({ getState, dispatch }) => {
+  dispatch({ type: 'OPEN_SHUTTER' });
+  for (let i = 0; i < 4; i++) {
+    dispatch({
+      type: 'INJECT_CUSTOMER',
+      customer: { uid: `cust_w_${i}`, role: 'wanted', name: '通缉逃犯', faction: 'cartel', wantedId: 'dr_sable', isAug: false, patience: 3, maxPatience: 3 },
+    });
+    dispatch({ type: 'CALL_SECURITY' });
+  }
+  while (getState().phase === 'OPEN' && getState().queue.length > 0) {
+    const c = getState().queue[0];
+    if (c.role === 'inspector' || c.role === 'fake_cop') dispatch({ type: 'RESOLVE_INSPECTION', mode: 'comply' });
+    else dispatch({ type: 'REJECT_CUSTOMER' });
+  }
+  dispatch({ type: 'BUY_INSURANCE', days: 3 }); // +1 Wild Favor
+  dispatch({ type: 'BUY_MACHINE', machineId: 'power_hijack' }); // +1 Wild Favor, free power
+  dispatch({ type: 'BUY_MACHINE', machineId: 'commercial_psu' }); // +1 Wild Favor, doubles Recharger + PowerBloc
+  dispatch({ type: 'BUY_MACHINE', machineId: 'powerbloc' });
+  dispatch({ type: 'START_NIGHT' });
+  dispatch({ type: 'END_NIGHT', choice: 'sleep' });
 });

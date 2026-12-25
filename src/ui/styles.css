@@ -231,12 +231,12 @@ button:disabled {
 /* Main 3-Column Layout */
 .workspace-grid {
   display: grid;
-  grid-template-columns: 320px minmax(460px, 1fr) 340px;
+  grid-template-columns: 315px minmax(450px, 1fr) 372px;
   gap: 12px;
   align-items: start;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .workspace-grid {
     grid-template-columns: 1fr;
   }
@@ -845,4 +845,141 @@ button:disabled {
   color: #8df0dc;
   background: rgba(20, 56, 50, 0.92);
 }
+
+.workbench-3d-chips .btn-sm {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.workbench-3d-hint {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  right: 8px;
+  pointer-events: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.hotspot-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffe299;
+  background: rgba(69, 26, 21, 0.9);
+  border: 1px solid var(--amber);
+  padding: 3px 8px;
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* Six-tab right bay */
+.tab-bar.six-tabs .tab-btn {
+  font-size: 11px;
+  padding: 7px 2px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Out-of-Stock Neon Sign toggle */
+.neon-btn.block-active {
+  background: #451a15;
+  border-color: var(--crimson);
+  color: #ffb0a6;
+}
+
+/* Module upgrade strip & production subsystem cards */
+.module-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.module-btn {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+
+.sub-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-steel);
+  border-radius: 5px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sub-card.active-sub {
+  border-color: rgba(56, 178, 154, 0.55);
+}
+
+.sub-card.warn-sub {
+  border-color: rgba(217, 75, 56, 0.65);
+}
+
+.sub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.ticker-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-steel);
+  border-radius: 4px;
+}
+
+.ending-gallery {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ending-row {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-steel);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ending-row.win { border-left: 3px solid var(--teal); }
+.ending-row.buyout { border-left: 3px solid var(--amber); }
+.ending-row.loss { border-left: 3px solid var(--crimson); }
+
+.power-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-steel);
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.power-toggle-row input[type="checkbox"] {
+  accent-color: var(--teal);
+  width: 15px;
+  height: 15px;
+}
+
 

@@ -2,7 +2,9 @@ import {
   buildRules,
   DIFFICULTIES,
   ENDINGS,
+  EXCHANGE_TICKERS,
   FACTIONS,
+  MACHINE_MODULES,
   MACHINES,
   MARKET_EVENTS,
   SCENARIOS,
@@ -15,6 +17,14 @@ import {
   getWaterGrade,
   upgradeWaterPurity,
 } from './catalog.mjs';
+import {
+  createInitialSubsystemsState,
+  executeChemistryCraft,
+  getMachineEnergyDraw,
+  getMachineModLevel,
+  refreshDailyMarkets,
+  runOvernightSubsystems,
+} from './subsystems.mjs';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -46,6 +56,10 @@ function addFactionRep(state, factionId, delta, rules) {
     rules.FACTION_MIN,
     rules.FACTION_MAX
   );
+  // Revoke Firearms Permit if Security reputation falls below -30 (EV patch note)
+  if (factionId === 'security' && state.factions.security < -30 && state.hasFirearmsPermit) {
+    state.hasFirearmsPermit = false;
+  }
 }
 
 function computeDeedPrice(day, difficulty, rules) {
@@ -54,6 +68,15 @@ function computeDeedPrice(day, difficulty, rules) {
   const extra = (day - rules.DEED_RISE_START_DAY) * rules.DEED_DAILY_RISE;
   const cap = base + (rules.DEED_CAP_NORMAL - rules.DEED_BASE.normal);
   return Math.min(cap, base + extra);
+}
+
+function computePowerServiceBill(state, rules) {
+  if (state.ownedMachines.includes('power_hijack')) return 0;
+  if (state.ownedMachines.includes('makeshift_reactor') && state.reactorIntegrity > 25) return 0;
+  if (state.activeEvent?.isBlackout) return 0;
+  const diffMult = DIFFICULTIES[state.difficulty]?.powerMult ?? 1;
+  const tenDaySteps = Math.floor((state.day - 1) / 10) * rules.POWER_TEN_DAY_STEP;
+  return (rules.NIGHTLY_POWER_BASE_BILL + tenDaySteps) * diffMult;
 }
 
 function checkTerminalConditions(state, events, rules) {
@@ -79,7 +102,7 @@ function checkTerminalConditions(state, events, rules) {
       events.push({
         type: 'GAME_OVER',
         endingId: state.endingId,
-        message: `${def.name}声望跌至 -100！${ENDINGS.faction_collapse.desc}`,
+        message: `${def.name}声望跌至 -100！${ENDINGS[state.endingId]?.desc || ''}`,
       });
       return;
     }
@@ -96,7 +119,7 @@ function advanceCustomerQueue(state, events) {
 }
 
 /**
- * Create a brand-new deterministic GameState.
+ * Create a brand-new deterministic GameState covering all 8 specializations & subsystems.
  */
 export function createInitialState(config = {}) {
   const scenarioId = config.scenarioId && SCENARIOS[config.scenarioId] ? config.scenarioId : 'apprentice';
@@ -124,15 +147,17 @@ export function createInitialState(config = {}) {
     createItem(tplId, nextId, { preInspected: true }, rules)
   );
 
-  const state = {
-    version: 1,
+  const sub = createInitialSubsystemsState(scenarioId, rules);
+
+  return {
+    version: 2,
     scenarioId,
     difficulty,
     perk: scenario.perk,
     ruleOverrides: config.ruleOverrides || {},
     idSeq,
     day: 1,
-    phase: 'SETUP', // SETUP | OPEN | CLOSE | NIGHT | VICTORY_PHASE2 | GAME_OVER
+    phase: 'SETUP',
     credits: Math.max(50, scenario.credits + diffDef.startBonus),
     rentAmount: rules.RENT_BASE,
     rentGraceUsed: false,
@@ -162,6 +187,7 @@ export function createInitialState(config = {}) {
     currentOfferStatus: null,
     lastNightPowerSummary: null,
     nightlyReport: [],
+    ...sub,
     stats: {
       totalDeals: 0,
       totalRevenue: 0,
@@ -169,19 +195,21 @@ export function createInitialState(config = {}) {
       wantedReported: 0,
       augsNeutralized: 0,
       itemsPurified: 0,
+      chemCrafted: 0,
+      cratesOpened: 0,
+      appraisalsDone: 0,
+      dnaSpliced: 0,
     },
     phase2Control: 0,
     endingId: null,
     logs: [
-      `[Day 1] 欢迎来到深空当铺（${scenario.name} / ${diffDef.name}）。第 7 天需缴纳 ${rules.RENT_BASE} Cr 房租，终极目标：攒够 ${computeDeedPrice(1, difficulty, rules)} Cr 买断店铺！`,
+      `[Day 1] 欢迎来到深空当铺全功能复刻版（${scenario.name} / ${diffDef.name}）。第 7 天需缴 ${rules.RENT_BASE} Cr 房租，终极目标：买断店铺并称霸空间站！`,
     ],
   };
-
-  return state;
 }
 
 /**
- * Pure deterministic reducer: step(state, action, rng, ruleOverrides) -> { state, events }
+ * Pure deterministic reducer: step(state, action, rng, extraRuleOverrides) -> { state, events }
  */
 export function step(prevState, action, rng, extraRuleOverrides = null) {
   const state = cloneState(prevState);
@@ -195,7 +223,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
   };
   const log = (msg) => {
     state.logs.unshift(`[D${state.day}] ${msg}`);
-    if (state.logs.length > 60) state.logs.length = 60;
+    if (state.logs.length > 80) state.logs.length = 80;
   };
 
   if (state.phase === 'GAME_OVER') {
@@ -211,6 +239,13 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       break;
     }
 
+    case 'TOGGLE_POWER_SERVICE': {
+      state.powerServiceEnabled = !state.powerServiceEnabled;
+      log(state.powerServiceEnabled ? '已勾选夜间电力服务（充能器/PowerBloc 夜间生效）。' : '已取消勾选夜间电力服务（省下基础电费，但充能器停工）。');
+      events.push({ type: 'POWER_TOGGLED', enabled: state.powerServiceEnabled });
+      break;
+    }
+
     case 'STOCK_DISPLAY': {
       if (state.phase !== 'SETUP' && state.phase !== 'CLOSE') break;
       const maxSlots = rules.DISPLAY_BASE_SLOTS + (state.ownedMachines.includes('mirage_projector') ? 2 : 0);
@@ -221,8 +256,8 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       const found = findAndRemoveItem(state, action.itemUid);
       if (!found) break;
       state.displayCase.push(found.item);
-      // EV-006 Quirk: Contraband in Display Case = Instant Arrest!
-      if (found.item.isContraband) {
+      const illegalDisplay = found.item.isContraband && !(found.item.isWeapon && state.hasFirearmsPermit);
+      if (illegalDisplay) {
         state.phase = 'GAME_OVER';
         state.endingId = 'arrest_display_contraband';
         log(`警报！你将违禁品「${found.item.name}」摆进了透明展示柜，安保部当场破门逮捕！`);
@@ -246,7 +281,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
 
     case 'MOVE_TO_SMUGGLER_BAY': {
       if (!state.ownedMachines.includes('smuggler_bay')) {
-        events.push({ type: 'ERROR', message: '尚未购买「走私者暗格」（在乔·怀尔德黑市网络解锁）。' });
+        events.push({ type: 'ERROR', message: '尚未购买「走私者暗格」。' });
         break;
       }
       if (state.smugglerBay.length >= rules.SMUGGLER_BAY_SLOTS) {
@@ -274,8 +309,16 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
     case 'TOGGLE_NEON_SIGN': {
       if (state.phase !== 'SETUP') break;
       state.activeNeonSign = state.activeNeonSign === action.category ? null : action.category;
-      log(state.activeNeonSign ? `霓虹招牌已切换为吸引【${state.activeNeonSign}】类卖家。` : '已关闭霓虹招牌。');
+      log(state.activeNeonSign ? `招客霓虹已设为【${state.activeNeonSign}】类卖家。` : '已关闭招客霓虹。');
       events.push({ type: 'NEON_UPDATED', category: state.activeNeonSign });
+      break;
+    }
+
+    case 'TOGGLE_OUT_OF_STOCK_NEON': {
+      if (state.phase !== 'SETUP') break;
+      state.outOfStockNeon = state.outOfStockNeon === action.category ? null : action.category;
+      log(state.outOfStockNeon ? `缺货霓虹已屏蔽【${state.outOfStockNeon}】类卖家上门。` : '已取消缺货屏蔽招牌。');
+      events.push({ type: 'NEON_UPDATED', blocked: state.outOfStockNeon });
       break;
     }
 
@@ -286,7 +329,18 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         events.push({ type: 'ERROR', message: `已拥有设备：${m.name}` });
         break;
       }
-      const price = m.id === 'furnace' && state.day > 6 ? 400 : m.cost;
+      if (m.id === 'fish_tank' && !state.hasWaterLicense) {
+        events.push({ type: 'ERROR', message: '开启水产养鱼缸需先办理「售水执照 (260 Cr)」！' });
+        break;
+      }
+      let price = m.id === 'furnace' && state.day > 6 ? 400 : m.cost;
+      if (m.id === 'power_hijack') {
+        price = DIFFICULTIES[state.difficulty]?.hijackCost ?? m.cost;
+      }
+      // Wild's Favor gives 2% discount per favor (max 20%) on Joe Wild network upgrades
+      if (m.vendor === 'joe_wild' && state.wildFavor > 0) {
+        price = Math.round(price * (1 - Math.min(0.20, state.wildFavor * 0.02)));
+      }
       if (state.credits < price) {
         events.push({ type: 'ERROR', message: `信用点不足（需要 ${price} Cr）。` });
         break;
@@ -294,35 +348,81 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       state.credits -= price;
       state.ownedMachines.push(m.id);
       state.ownedMachines.sort();
-      log(`购入设备「${m.name}」(-${price} Cr)。`);
+      if (m.vendor === 'joe_wild') state.wildFavor += 1;
+      if (m.id === 'rat_cage' && state.ratFarm.rats === 0) state.ratFarm.rats = 2;
+      if (m.id === 'makeshift_reactor') state.reactorIntegrity = rules.REACTOR_START_INTEGRITY;
+      log(`购入设备「${m.name}」(-${price} Cr)${m.vendor === 'joe_wild' ? `，怀尔德人情 +1 (当前 ${state.wildFavor})` : ''}。`);
       events.push({ type: 'MACHINE_BOUGHT', machineId: m.id, price });
       break;
     }
 
-    case 'BUY_ENERGY_CELL': {
-      if (state.credits < rules.BATTERY_CELL_COST) {
-        events.push({ type: 'ERROR', message: `信用点不足（需要 ${rules.BATTERY_CELL_COST} Cr）。` });
+    case 'INSTALL_MODULE': {
+      const { machineId, modType } = action;
+      const modDef = MACHINE_MODULES[modType];
+      if (!modDef || !state.ownedMachines.includes(machineId)) {
+        events.push({ type: 'ERROR', message: '请先安装目标设备再加装升级模块。' });
         break;
       }
-      state.credits -= rules.BATTERY_CELL_COST;
-      state.batteryCells += 1;
-      state.batteryEnergy = Math.min(state.batteryCells * rules.BATTERY_CELL_CAPACITY, state.batteryEnergy + 60);
-      log(`购入新能量电池组（电池总数 ${state.batteryCells}，当前电量 ${state.batteryEnergy}）。`);
+      if (!state.machineModules[machineId]) {
+        state.machineModules[machineId] = { quality: 0, performance: 0, efficiency: 0 };
+      }
+      if (state.machineModules[machineId][modType] >= 3) {
+        events.push({ type: 'ERROR', message: '该类模块已达上限（3/3）。' });
+        break;
+      }
+      if (state.credits < modDef.cost) {
+        events.push({ type: 'ERROR', message: `信用点不足（需 ${modDef.cost} Cr）。` });
+        break;
+      }
+      state.credits -= modDef.cost;
+      state.machineModules[machineId][modType] += 1;
+      const newDraw = getMachineEnergyDraw(state, machineId, rules);
+      log(`已为「${MACHINES[machineId].name}」加装 ${modDef.name} Lv.${state.machineModules[machineId][modType]}（当前夜间耗电 ${newDraw}）。`);
+      events.push({ type: 'MODULE_INSTALLED', machineId, modType });
+      break;
+    }
+
+    case 'BUY_ENERGY_CELL': {
+      const mk2 = Boolean(action.mk2);
+      const cost = mk2 ? 210 : rules.BATTERY_CELL_COST;
+      if (state.credits < cost) {
+        events.push({ type: 'ERROR', message: `信用点不足（需要 ${cost} Cr）。` });
+        break;
+      }
+      state.credits -= cost;
+      state.batteryCells += mk2 ? 2.5 : 1;
+      const addCharge = mk2 ? 200 : 60;
+      state.batteryEnergy = Math.min(Math.round(state.batteryCells * rules.BATTERY_CELL_CAPACITY), state.batteryEnergy + addCharge);
+      log(`购入${mk2 ? 'Mk.II 大容量能量电池' : '标准能量电池'} (-${cost} Cr，当前电量 ${state.batteryEnergy})。`);
       events.push({ type: 'BATTERY_BOUGHT' });
       break;
     }
 
     case 'BUY_PERMIT': {
-      if (state.hasBusinessPermit) break;
-      if (state.credits < rules.PERMIT_COST) {
-        events.push({ type: 'ERROR', message: `信用点不足（营业执照 ${rules.PERMIT_COST} Cr）。` });
-        break;
+      const kind = action.kind || 'business';
+      if (kind === 'business') {
+        if (state.hasBusinessPermit) break;
+        if (state.credits < rules.PERMIT_COST) { events.push({ type: 'ERROR', message: `信用点不足（营业执照 ${rules.PERMIT_COST} Cr）。` }); break; }
+        state.credits -= rules.PERMIT_COST;
+        state.hasBusinessPermit = true;
+        addFactionRep(state, 'security', 6, rules);
+        log(`已办理空间站营业执照 (-${rules.PERMIT_COST} Cr)，安保部声望 +6。`);
+      } else if (kind === 'water') {
+        if (state.hasWaterLicense) break;
+        if (state.credits < rules.WATER_LICENSE_COST) { events.push({ type: 'ERROR', message: `信用点不足（售水执照 ${rules.WATER_LICENSE_COST} Cr）。` }); break; }
+        state.credits -= rules.WATER_LICENSE_COST;
+        state.hasWaterLicense = true;
+        log(`已办理空间站售水执照 (-${rules.WATER_LICENSE_COST} Cr)，现可解锁水产养鱼缸！`);
+      } else if (kind === 'firearms') {
+        if (state.hasFirearmsPermit) break;
+        if (state.factions.security < 0) { events.push({ type: 'ERROR', message: '安保部声望低于 0，拒绝签发持枪与军火经营执照！' }); break; }
+        if (state.credits < rules.FIREARMS_PERMIT_COST) { events.push({ type: 'ERROR', message: `信用点不足（持枪执照 ${rules.FIREARMS_PERMIT_COST} Cr）。` }); break; }
+        state.credits -= rules.FIREARMS_PERMIT_COST;
+        state.hasFirearmsPermit = true;
+        addFactionRep(state, 'security', 5, rules);
+        log(`已取得空间站持枪/军火经营执照 (-${rules.FIREARMS_PERMIT_COST} Cr)，现可合法售卖枪械弹药并摆入橱窗！`);
       }
-      state.credits -= rules.PERMIT_COST;
-      state.hasBusinessPermit = true;
-      addFactionRep(state, 'security', 6, rules);
-      log(`已办理空间站营业执照 (-${rules.PERMIT_COST} Cr)，安保部声望 +6。`);
-      events.push({ type: 'PERMIT_BOUGHT' });
+      events.push({ type: 'PERMIT_BOUGHT', kind });
       break;
     }
 
@@ -335,8 +435,271 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       }
       state.credits -= cost;
       state.insuranceDays += days;
-      log(`向乔·怀尔德购买 ${days} 天防盗保险 (-${cost} Cr)。`);
+      state.wildFavor += 1;
+      log(`向乔·怀尔德购买 ${days} 天防盗保险 (-${cost} Cr)，怀尔德人情 +1。`);
       events.push({ type: 'INSURANCE_BOUGHT', days });
+      break;
+    }
+
+    // === NEW SUBSYSTEM ACTIONS ===
+    case 'REPAIR_REACTOR': {
+      if (!state.ownedMachines.includes('makeshift_reactor')) break;
+      const mode = action.mode || 'scrap'; // 'scrap' (+60) | 'parts' (-1 nightly decay)
+      if (mode === 'parts') {
+        const idx = state.inventory.findIndex(it => it.templateId === 'electronic_parts');
+        if (idx === -1) { events.push({ type: 'ERROR', message: '库存缺少「精密电子元件」。' }); break; }
+        state.inventory.splice(idx, 1);
+        state.reactorElectronicParts = Math.min(rules.REACTOR_NIGHTLY_DECAY, state.reactorElectronicParts + 3);
+        log(`⚛️ 装入电子元件：反应堆每晚衰减降至 ${Math.max(0, rules.REACTOR_NIGHTLY_DECAY - state.reactorElectronicParts)} 点！`);
+      } else {
+        const idx = state.inventory.findIndex(it => it.templateId === 'scrap_metal');
+        if (idx === -1) { events.push({ type: 'ERROR', message: '库存缺少「舱壁废金属」用于维修反应堆。' }); break; }
+        state.inventory.splice(idx, 1);
+        state.reactorIntegrity = Math.min(100, state.reactorIntegrity + 60);
+        log(`🔧 使用废金属维修简易反应堆：完整度恢复至 ${state.reactorIntegrity}%！`);
+      }
+      events.push({ type: 'REACTOR_UPDATED' });
+      break;
+    }
+
+    case 'RAT_ACTION': {
+      if (!state.ownedMachines.includes('rat_cage')) {
+        events.push({ type: 'ERROR', message: '尚未购买「赛博鼠笼」。' });
+        break;
+      }
+      const subAct = action.subAction; // 'feed' | 'clean' | 'harvest' | 'buy_pair'
+      if (subAct === 'buy_pair') {
+        if (state.credits < 90) { events.push({ type: 'ERROR', message: '需要 90 Cr 购买 2 只种鼠。' }); break; }
+        state.credits -= 90;
+        state.ratFarm.rats = Math.min(10, state.ratFarm.rats + 2);
+        log(`🐀 购入 2 只赛博种鼠（当前鼠群 ${state.ratFarm.rats} 只）。`);
+      } else if (subAct === 'feed') {
+        const idx = state.inventory.findIndex(it => it.templateId === 'ration_tin' || it.templateId === 'nutrifruit');
+        if (idx !== -1) {
+          state.inventory.splice(idx, 1);
+          state.ratFarm.fed = true;
+          log('🐀 已用库存食物投喂鼠群！');
+        } else if (state.credits >= 25) {
+          state.credits -= 25;
+          state.ratFarm.fed = true;
+          log('🐀 购买鼠粮投喂 (-25 Cr)。');
+        } else {
+          events.push({ type: 'ERROR', message: '缺少罐头/营养果，且不足 25 Cr 买鼠粮。' });
+          break;
+        }
+      } else if (subAct === 'clean') {
+        state.ratFarm.feces = 0;
+        state.ratFarm.health = Math.min(100, state.ratFarm.health + 15);
+        log('🧹 已清理鼠笼粪便，鼠群健康度回升！');
+      } else if (subAct === 'harvest') {
+        if (state.ratFarm.rats <= 1) { events.push({ type: 'ERROR', message: '至少保留 1 只种鼠才能继续繁殖！' }); break; }
+        state.ratFarm.rats -= 1;
+        const rat = createItem('cyber_rat', nextId, { preInspected: true, geneBoost: state.ratFarm.geneSpliced }, rules);
+        state.inventory.push(rat);
+        log(`🐀 出栏 1 只「${rat.name}」${rat.geneBoost ? '（基因强化 +45%）' : ''}进入主库存！`);
+      }
+      events.push({ type: 'RAT_UPDATED' });
+      break;
+    }
+
+    case 'HYDRO_ACTION': {
+      if (!state.ownedMachines.includes('hydroponics')) {
+        events.push({ type: 'ERROR', message: '尚未购买「水培农场」。' });
+        break;
+      }
+      const subAct = action.subAction; // 'plant' | 'add_mineral' | 'pour_best_water'
+      if (subAct === 'plant') {
+        if (state.hydroponics.cropId) { events.push({ type: 'ERROR', message: '水培槽已有作物生长中。' }); break; }
+        const cropId = action.cropId || 'nutrifruit';
+        const seedCost = cropId === 'kotton_bale' ? 70 : (cropId === 'dream_cap' ? 50 : 40);
+        if (state.credits < seedCost) { events.push({ type: 'ERROR', message: `购种需要 ${seedCost} Cr。` }); break; }
+        state.credits -= seedCost;
+        state.hydroponics.cropId = cropId;
+        state.hydroponics.daysGrown = 0;
+        state.hydroponics.daysNeeded = cropId === 'kotton_bale' ? 3 : 2;
+        state.hydroponics.growthScore = 100;
+        log(`🌱 水培槽已播种【${cropId}】(-${seedCost} Cr)，需 ${state.hydroponics.daysNeeded} 晚成熟。`);
+      } else if (subAct === 'add_mineral') {
+        const idx = state.inventory.findIndex(it => it.templateId === 'mineral_tab');
+        if (idx !== -1) state.inventory.splice(idx, 1);
+        else if (state.credits >= 30) state.credits -= 30;
+        else { events.push({ type: 'ERROR', message: '缺少矿物片或 30 Cr。' }); break; }
+        state.hydroponics.mineralFed = true;
+        log('🧪 已向水培液加入矿物营养片，锁住 100% 生长分！');
+      } else if (subAct === 'pour_best_water') {
+        const waterItems = state.inventory.filter(it => it.isWater).sort((a, b) => (b.purity || 0) - (a.purity || 0));
+        if (waterItems.length === 0) { events.push({ type: 'ERROR', message: '库存没有瓶装水可注入水培槽。' }); break; }
+        const best = waterItems[0];
+        findAndRemoveItem(state, best.uid);
+        state.hydroponics.waterPurity = best.purity;
+        log(`💧 已将 ${best.purity.toFixed(2)}% 纯度「${best.name}」注入水培循环系统！`);
+      }
+      events.push({ type: 'HYDRO_UPDATED' });
+      break;
+    }
+
+    case 'FISH_ACTION': {
+      if (!state.ownedMachines.includes('fish_tank')) {
+        events.push({ type: 'ERROR', message: '尚未购买「水产鱼缸」（需先办售水执照）。' });
+        break;
+      }
+      const subAct = action.subAction; // 'stock' | 'feed'
+      if (subAct === 'stock') {
+        const sp = action.species || 'station_tilapia';
+        const cost = sp === 'neon_koi' ? 180 : (sp === 'electric_eel' ? 150 : 90);
+        if (state.credits < cost) { events.push({ type: 'ERROR', message: `购苗需要 ${cost} Cr。` }); break; }
+        state.credits -= cost;
+        state.fishTank.species = sp;
+        state.fishTank.count = Math.min(4, state.fishTank.count + 1);
+        state.fishTank.fed = true;
+        log(`🐟 鱼缸投放鱼苗【${sp}】(-${cost} Cr，当前 ${state.fishTank.count} 条)。`);
+      } else if (subAct === 'feed') {
+        if (state.credits < 25) { events.push({ type: 'ERROR', message: '买鱼饲料需要 25 Cr。' }); break; }
+        state.credits -= 25;
+        state.fishTank.fed = true;
+        log('🐟 已投喂水产鱼缸 (-25 Cr)。');
+      }
+      events.push({ type: 'FISH_UPDATED' });
+      break;
+    }
+
+    case 'CHEM_CRAFT': {
+      if (!state.ownedMachines.includes('chem_lab')) {
+        events.push({ type: 'ERROR', message: '尚未购买「地下化学实验台」。' });
+        break;
+      }
+      const draw = getMachineEnergyDraw(state, 'chem_lab', rules);
+      if (state.batteryEnergy < draw) {
+        events.push({ type: 'ERROR', message: `电量不足（化学实验台需 ${draw} 电量）。` });
+        break;
+      }
+      const res = executeChemistryCraft(
+        state,
+        action.recipeId,
+        Number(action.tempC ?? 60),
+        Boolean(action.diluteToSafe),
+        nextId,
+        rules,
+        log
+      );
+      if (!res.ok) {
+        events.push({ type: 'ERROR', message: res.error });
+      } else {
+        state.batteryEnergy -= draw;
+        events.push({ type: 'CHEM_CRAFTED', ...res });
+      }
+      break;
+    }
+
+    case 'DNA_SPLICE': {
+      if (!state.ownedMachines.includes('dna_manipulator')) {
+        events.push({ type: 'ERROR', message: '尚未购买「基因改造仪」。' });
+        break;
+      }
+      const draw = getMachineEnergyDraw(state, 'dna_manipulator', rules);
+      if (state.batteryEnergy < draw) {
+        events.push({ type: 'ERROR', message: `电量不足（基因改造仪需 ${draw} 电量）。` });
+        break;
+      }
+      const target = action.target || 'hydroponics'; // 'hydroponics' | 'ratFarm' | 'fishTank' | itemUid
+      state.batteryEnergy -= draw;
+      state.stats.dnaSpliced = (state.stats.dnaSpliced || 0) + 1;
+      if (target === 'hydroponics') {
+        state.hydroponics.geneSpliced = true;
+        log('🧬 基因改造完成：水培作物已注入「抗污染+高产」基因，价值 +45%！');
+      } else if (target === 'ratFarm') {
+        state.ratFarm.geneSpliced = true;
+        log('🧬 基因改造完成：赛博鼠群已注入「荧光实验体」基因，出栏价值 +45%！');
+      } else if (target === 'fishTank') {
+        state.fishTank.geneSpliced = true;
+        log('🧬 基因改造完成：水产鱼缸已注入「霓虹发光」基因，收获价值 +45%！');
+      } else {
+        const it = state.inventory.find(x => x.uid === target && x.isBio);
+        if (it) {
+          it.geneBoost = true;
+          log(`🧬 已直接对「${it.name}」完成基因强化，价值 +45%！`);
+        }
+      }
+      events.push({ type: 'DNA_SPLICED', target });
+      break;
+    }
+
+    case 'OPEN_SUPPLY_CRATE': {
+      const crateIdx = state.inventory.findIndex(it => it.isCrate);
+      const keyIdx = state.inventory.findIndex(it => it.isKeycard);
+      if (crateIdx === -1 || keyIdx === -1) {
+        events.push({ type: 'ERROR', message: '需要同时拥有「加密补给箱」与「密钥卡」才能开箱！' });
+        break;
+      }
+      const high = Math.max(crateIdx, keyIdx);
+      const low = Math.min(crateIdx, keyIdx);
+      state.inventory.splice(high, 1);
+      state.inventory.splice(low, 1);
+      const lootPool = ['refined_chip', 'optic_implant', 'water_pure', 'antique_watch', 'decker_smg', 'crypto_key'];
+      const picked1 = rng.pick(lootPool);
+      const picked2 = rng.pick(['electronic_parts', 'immunivax', 'station_wine', 'gunpowder']);
+      const it1 = createItem(picked1, nextId, { preInspected: true }, rules);
+      const it2 = createItem(picked2, nextId, { preInspected: true }, rules);
+      state.inventory.push(it1, it2);
+      state.stats.cratesOpened = (state.stats.cratesOpened || 0) + 1;
+      log(`📦 补给箱已用密钥卡解封！开出稀有货品：「${it1.name}」与「${it2.name}」！`);
+      events.push({ type: 'CRATE_OPENED', items: [it1.name, it2.name] });
+      break;
+    }
+
+    case 'SUBMIT_APPRAISAL': {
+      const job = state.dailyAppraisal;
+      if (!job || job.completed) {
+        events.push({ type: 'ERROR', message: '今日鉴定委托已完成或尚未刷新。' });
+        break;
+      }
+      const guess = Math.round(Number(action.estimate));
+      const errRatio = Math.abs(guess - job.trueValue) / job.trueValue;
+      job.completed = true;
+      state.stats.appraisalsDone = (state.stats.appraisalsDone || 0) + 1;
+      if (errRatio <= 0.12) {
+        state.credits += job.fee;
+        addFactionRep(state, 'upperLevels', 6, rules);
+        log(`📋 鉴定精准！估价 ${guess} Cr（真实 ${job.trueValue} Cr），获得鉴定佣金 +${job.fee} Cr，上层声望 +6！`);
+        events.push({ type: 'APPRAISAL_SUCCESS', fee: job.fee });
+      } else {
+        addFactionRep(state, 'upperLevels', -4, rules);
+        log(`📋 鉴定偏差过大（估价 ${guess} vs 真实 ${job.trueValue} Cr），未获佣金，上层声望 -4。`);
+        events.push({ type: 'APPRAISAL_FAILED' });
+      }
+      break;
+    }
+
+    case 'EXCHANGE_TRADE': {
+      const { tickerId, side } = action; // side: 'buy' | 'sell'
+      const ticker = EXCHANGE_TICKERS.find(t => t.id === tickerId);
+      if (!ticker) break;
+      const price = state.exchangePrices[tickerId] ?? ticker.basePrice;
+      const held = state.exchangeHoldings[tickerId] || 0;
+      if (side === 'buy') {
+        if (state.credits < price) { events.push({ type: 'ERROR', message: `地下交易所买入需 ${price} Cr。` }); break; }
+        state.credits -= price;
+        state.exchangeHoldings[tickerId] = held + 1;
+        log(`📈 地下交易所买入 1 手【${ticker.symbol}】@ ${price} Cr（持仓 ${held + 1}）。`);
+      } else {
+        if (held <= 0) { events.push({ type: 'ERROR', message: `当前未持有【${ticker.symbol}】。` }); break; }
+        state.credits += price;
+        state.exchangeHoldings[tickerId] = held - 1;
+        log(`📉 地下交易所平仓 1 手【${ticker.symbol}】@ ${price} Cr（剩余持仓 ${held - 1}）。`);
+      }
+      events.push({ type: 'EXCHANGE_TRADED', tickerId, side, price });
+      break;
+    }
+
+    case 'CARTEL_REQUEST_EXIT': {
+      if (!state.cartelContractActive) break;
+      if (state.cartelExitProgress < 3 && state.factions.cartel < 85) {
+        events.push({ type: 'ERROR', message: '需完成至少 3 次周配额或卡特尔声望 ≥ 85 才可申请合法退出！' });
+        break;
+      }
+      state.cartelContractActive = false;
+      log('📜 13区卡特尔批准「合法退出」！周配额解除，但夜间需自行购买保险或警报器防盗！');
+      events.push({ type: 'CARTEL_EXITED' });
       break;
     }
 
@@ -363,7 +726,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       state.mortgageWeekly = 0;
       state.boughtOut = true;
       state.endingId = wasMortgage ? 'buyout_mortgage' : 'buyout_cash';
-      log(`🎉 恭喜！你付清 ${cost} Cr 买断了深空当铺永久产权！已解锁二阶段「地下交易所控盘」！`);
+      log(`🎉 恭喜！付清 ${cost} Cr 买断深空当铺永久产权！已解锁二阶段「地下交易所控盘」！`);
       events.push({ type: 'SHOP_BOUGHT_OUT', endingId: state.endingId });
       break;
     }
@@ -398,7 +761,6 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
 
     case 'OPEN_SHUTTER': {
       if (state.phase !== 'SETUP') break;
-      // Roll market event if none active
       if (state.activeEventDaysLeft <= 0) {
         state.activeEvent = null;
         if (state.day >= 2 && rng.chance(0.45)) {
@@ -409,16 +771,16 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
           events.push({ type: 'MARKET_EVENT', event: ev });
         }
       }
+      refreshDailyMarkets(state, rng);
       state.queue = generateDailyQueue(state, rng, nextId, rules);
       state.phase = 'OPEN';
       state.currentOfferStatus = null;
-      log(`卷闸门升起！今日共有 ${state.queue.length} 位访客排队。`);
+      log(`卷闸门升起！今日共有 ${state.queue.length} 位访客排队，地下交易所与鉴定委托已刷新。`);
       events.push({ type: 'SHUTTER_OPENED', queueCount: state.queue.length });
       break;
     }
 
     case 'INJECT_CUSTOMER': {
-      // Used by deterministic REA test scenarios to verify rare scripted NPC encounters
       if (state.phase !== 'OPEN') state.phase = 'OPEN';
       state.queue.unshift(action.customer);
       events.push({ type: 'CUSTOMER_INJECTED', role: action.customer.role });
@@ -460,18 +822,20 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       const runOne = (id) => {
         if (id === 'magnifier') {
           item.inspected.magnifier = true;
-          return item.isDamaged ? '发现封条撕裂/外壳破损 (-35% 价值)' : '封条与外观完好';
+          if (item.isDamaged && cust.intent === 'sell_to_player') {
+            cust.currentOffer = Math.max(8, Math.round(cust.currentOffer * 0.78));
+          }
+          return item.isDamaged ? '发现封条撕裂/表面破损 (-35% 价值，已获得压价筹码)' : '封条与外壳完好';
         }
         if (id === 'serial') {
           item.inspected.serial = true;
           if (item.isFake) {
             state.stats.fakesSpotted += 1;
-            // Exposing a fake slashes seller's asking price and reservation price!
             if (cust.intent === 'sell_to_player') {
               cust.currentOffer = Math.max(8, Math.round(cust.currentOffer * 0.45));
               cust.reservationPrice = Math.max(5, Math.round(cust.reservationPrice * 0.40));
             }
-            return '⚠️ 序列号伪造：确认是假货！已获得压价筹码！';
+            return '⚠️ 序列号伪造：确认是假货！已狠压对方底价！';
           }
           return '序列号校验通过（正品）';
         }
@@ -479,15 +843,16 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
           item.inspected.purity = true;
           if (item.isWater) {
             const g = getWaterGrade(item.purity, rules);
-            return `纯度 ${item.purity.toFixed(2)}% -> 【${g.name}】`;
+            return `水纯度 ${item.purity.toFixed(2)}% -> 【${g.name}】`;
           }
+          if (item.isChem) return `化学纯度 ${item.chemPurity}%${item.templateId === 'phanta_pill' && item.chemPurity > rules.PHANTA_TOXIC_PURITY ? ' (⚠️ 剧毒超标!)' : ''}`;
           if (item.isWine) return `酒龄陈化等级 Lv.${item.agedLevel}`;
-          return '非液体/酒类物品';
+          return '非液体/化学物品';
         }
         if (id === 'contraband') {
           item.inspected.contraband = true;
-          if (item.isContraband) return '☢️ 违禁品！高溢价但严禁入橱窗，必须藏暗格！';
-          if (item.isStolen && item.heat > 0) return `🔥 赃物！当前热度 ${item.heat}%（每晚降温 18）`;
+          if (item.isContraband) return item.isWeapon && state.hasFirearmsPermit ? '🔫 持枪执照合法枪械' : '☢️ 违禁品！严禁入橱窗，必须藏暗格！';
+          if (item.isStolen && item.heat > 0) return `🔥 赃物！当前热度 ${item.heat}%（每晚降温 ${rules.HEAT_COOLING_PER_NIGHT}）`;
           return '来源干净，无赃物热度';
         }
         return '';
@@ -495,7 +860,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
 
       if (toolId === 'auto_scanner') {
         if (!state.ownedMachines.includes('auto_scanner')) {
-          events.push({ type: 'ERROR', message: '需在乔·怀尔德黑市网络解锁「自动扫描仪」。' });
+          events.push({ type: 'ERROR', message: '需在乔·怀尔德黑市网络解锁「自动全检仪」。' });
           break;
         }
         const summary = ['magnifier', 'serial', 'purity', 'contraband'].map(runOne).join(' | ');
@@ -517,7 +882,6 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       const offerPrice = Math.max(1, Math.round(Number(action.price)));
       cust.rounds += 1;
 
-      // EV-015: Anti-arbitrage against Dr. Jackson
       if (cust.intent === 'buy_from_player' && cust.isDrJackson) {
         const owned = getAllOwnedItems(state).find(it => it.uid === cust.targetItemUid);
         if (owned && owned.originNpc === 'dr_jackson' && offerPrice > owned.boughtPrice) {
@@ -535,17 +899,15 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
           events.push({ type: 'ERROR', message: '现金不足，无法出此收购价。' });
           break;
         }
-        // Hard lowball costs extra patience and reputation (EV-016)
         const harshLowball = offerPrice < cust.reservationPrice * 0.78;
         if (offerPrice >= cust.reservationPrice) {
-          // Deal accepted!
           state.credits -= offerPrice;
           cust.offeredItem.boughtPrice = offerPrice;
           state.inventory.push(cust.offeredItem);
           state.stats.totalDeals += 1;
           addFactionRep(state, cust.faction, 2, rules);
           state.currentOfferStatus = 'accepted';
-          log(`以 ${offerPrice} Cr 收购「${cust.offeredItem.name}」（市场参考价 ${computeItemValue(cust.offeredItem, state, rules)} Cr）。`);
+          log(`以 ${offerPrice} Cr 收购「${cust.offeredItem.name}」。`);
           events.push({ type: 'DEAL_ACCEPTED', direction: 'buy', price: offerPrice, item: cust.offeredItem });
           advanceCustomerQueue(state, events);
         } else {
@@ -573,13 +935,22 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
             advanceCustomerQueue(state, events);
             break;
           }
+          // Exact Chemist Quirk: Selling undiluted Phanta (>75% purity) poisons customer -> Shutdown Ending!
+          if (found.item.templateId === 'phanta_pill' && (found.item.chemPurity ?? 0) > rules.PHANTA_TOXIC_PURITY) {
+            state.phase = 'GAME_OVER';
+            state.endingId = 'toxic_phanta_shutdown';
+            log('☠️ 灾难！你卖出了未经稀释的剧毒芬塔胶囊 (>75%)，顾客当场休克，安保部永久封店！');
+            events.push({ type: 'GAME_OVER', endingId: state.endingId });
+            return { state, events };
+          }
+
           state.credits += offerPrice;
           state.stats.totalDeals += 1;
           state.stats.totalRevenue += offerPrice;
           addFactionRep(state, cust.faction, 2, rules);
 
-          // Contraband / hot stolen sale adds Security Crime Value (less for Black Market / Revolution)
-          if (found.item.isContraband) {
+          const illegalSale = found.item.isContraband && !(found.item.isWeapon && state.hasFirearmsPermit);
+          if (illegalSale) {
             const crimeAdd = (cust.faction === 'blackMarket' || cust.faction === 'revolution') ? 8 : 22;
             state.crimeValue += crimeAdd;
             state.securityRecordCount += 1;
@@ -631,7 +1002,6 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         events.push({ type: 'ERROR', message: '无法直接打发巡查官，请选择配合搜查、贿赂或呼叫安保！' });
         break;
       }
-      // If player ignores an unneutralized Aug after Day 4 and didn't scan/shoot, 40% chance Aug attacks!
       if (cust.isAug && !cust.augScanned && rng.chance(0.4)) {
         state.phase = 'GAME_OVER';
         state.endingId = 'aug_killed_player';
@@ -709,7 +1079,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       const cust = state.queue[0];
       if (cust.role !== 'inspector' && cust.role !== 'fake_cop') break;
 
-      const mode = action.mode; // 'comply' | 'bribe'
+      const mode = action.mode;
       if (mode === 'bribe') {
         if (cust.inspectorVariant === 'shady') {
           if (state.credits < cust.bribeCost) {
@@ -724,7 +1094,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         } else if (cust.role === 'fake_cop') {
           const take = Math.min(state.credits, cust.bribeCost);
           state.credits -= take;
-          log(`假警察收走了你的 ${take} Cr 扬长而去（提示：其实他就在通缉令上！）。`);
+          log(`假警察收走了你的 ${take} Cr 扬长而去（提示：他就在通缉令上，可直接按 6 举报！）。`);
           events.push({ type: 'INSPECTION_BRIBED', cost: take });
           advanceCustomerQueue(state, events);
           break;
@@ -736,7 +1106,6 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         }
       }
 
-      // Check Business Permit enforcement (EV-015)
       if (!state.hasBusinessPermit && state.day >= rules.PERMIT_ENFORCEMENT_DAY && cust.role !== 'fake_cop') {
         state.crimeValue += 15;
         state.securityRecordCount += 1;
@@ -752,7 +1121,8 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       if (!luckSaved && !lazyMiss) {
         const toRemove = [];
         for (const it of exposedItems) {
-          if (it.isContraband) {
+          const isIllegal = it.isContraband && !(it.isWeapon && state.hasFirearmsPermit);
+          if (isIllegal) {
             toRemove.push({ uid: it.uid, reason: 'contraband', item: it });
           } else if (it.isStolen && it.heat > 0) {
             if (rng.chance(it.heat / 100)) {
@@ -764,7 +1134,6 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
           findAndRemoveItem(state, rem.uid);
           confiscatedCount += 1;
           if (cust.role === 'fake_cop') {
-            // EV-007 Quirk: Fake Cop steals contraband without fine or crime record!
             log(`冒牌巡查官顺走了「${rem.item.name}」却没开罚单！（可疑：这是假警察！）`);
           } else {
             const fine = rem.reason === 'contraband' ? 180 : 90;
@@ -803,15 +1172,18 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
       const choice = action.choice === 'scavenge' ? 'scavenge' : 'sleep';
       const report = [];
 
-      // 1. Scavenging at Dumping Ground (EV-013)
+      // 1. Dumping Ground Scavenging (with Junker ruined_machine + supply_crate drops!)
       if (choice === 'scavenge') {
         state.scavengedLastNight = true;
         const lootTable = [
-          { value: 'scrap_metal', weight: 35 },
-          { value: 'energy_cell_empty', weight: 25 },
-          { value: 'water_gutter', weight: 20 },
-          { value: 'broken_module', weight: 15 },
-          { value: 'stim_dream_dust', weight: 5 },
+          { value: 'scrap_metal', weight: 28 },
+          { value: 'energy_cell_empty', weight: 20 },
+          { value: 'water_gutter', weight: 16 },
+          { value: 'broken_module', weight: 12 },
+          { value: 'ruined_machine_s', weight: 9 },
+          { value: 'supply_crate', weight: 6 },
+          { value: 'access_keycard', weight: 5 },
+          { value: 'stim_dream_dust', weight: 4 },
         ];
         const rolls = state.perk === 'scrap_luck' ? 4 : 3;
         const foundNames = [];
@@ -828,35 +1200,40 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         state.scavengedLastNight = false;
       }
 
-      // 2. Power Bill Settlement (EV-012)
-      const activeMachineCount = state.ownedMachines.filter(id => MACHINES[id]?.energyPerNight > 0 || id === 'recharger').length;
+      // 2. Exact Power Service Bill Settlement (checkbox + blackout + hijack!)
       const hijacked = state.ownedMachines.includes('power_hijack');
-      const powerBill = hijacked
-        ? 0
-        : rules.NIGHTLY_POWER_BASE_BILL + activeMachineCount * rules.POWER_PER_MACHINE_SURCHARGE + (state.activeEvent?.extraPowerBill ?? 0);
+      const isBlackout = Boolean(state.activeEvent?.isBlackout);
+      const powerBill = computePowerServiceBill(state, rules);
 
       if (hijacked) {
         state.powerPaid = true;
-        state.crimeValue += 4;
-        report.push('⚡ 偷电旁路生效：免除电费，但安保案值 +4。');
+        report.push('⚡ 偷电旁路生效：夜间电费 0 Cr，免疫全站停电（无案值惩罚）。');
+      } else if (isBlackout) {
+        state.powerPaid = false;
+        report.push('🌑 全站大停电：今晚电费 0 Cr，但无偷电旁路导致充能器停摆！');
+      } else if (!state.powerServiceEnabled) {
+        state.powerPaid = false;
+        report.push('💡 已关闭夜间电力服务：省下电费，充能器今晚不工作（设备照常消耗自身电池）。');
       } else if (state.credits >= powerBill) {
         state.credits -= powerBill;
         state.powerPaid = true;
-        report.push(`⚡ 已扣缴夜间基础电费 -${powerBill} Cr。`);
+        report.push(`⚡ 已缴夜间电力服务费 -${powerBill} Cr。`);
       } else {
         state.powerPaid = false;
-        report.push(`⚠️ 现金不足以支付电费 (${powerBill} Cr)！充能器今晚停止工作！`);
+        report.push(`⚠️ 现金不足以支付电力服务费 (${powerBill} Cr)，充能器今晚停工！`);
       }
 
-      // 3. Recharger (EV-012 Quirk: only runs if powerPaid === true)
-      const maxEnergy = state.batteryCells * rules.BATTERY_CELL_CAPACITY;
+      // 3. Recharger (requires powerPaid; doubled by Commercial PSU!)
+      const maxEnergy = Math.round(state.batteryCells * rules.BATTERY_CELL_CAPACITY);
       if (state.ownedMachines.includes('recharger') && state.powerPaid) {
+        const psuMult = state.ownedMachines.includes('commercial_psu') ? 2 : 1;
+        const charge = rules.RECHARGER_CHARGE_PER_NIGHT * psuMult;
         const before = state.batteryEnergy;
-        state.batteryEnergy = Math.min(maxEnergy, state.batteryEnergy + rules.RECHARGER_CHARGE_PER_NIGHT);
+        state.batteryEnergy = Math.min(maxEnergy, state.batteryEnergy + charge);
         report.push(`🔋 充能器运行：电池电量 ${before} -> ${state.batteryEnergy}/${maxEnergy}。`);
       }
 
-      // 4. Overnight Production Machines (in strict deterministic order)
+      // 4. Overnight Production Machines using Module-adjusted energy draw
       const powerSummary = { mirageRan: false, alarmRan: false };
       const spendEnergy = (cost) => {
         if (state.batteryEnergy >= cost) {
@@ -866,7 +1243,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         return false;
       };
 
-      if (state.ownedMachines.includes('fridge') && spendEnergy(MACHINES.fridge.energyPerNight)) {
+      if (state.ownedMachines.includes('fridge') && spendEnergy(getMachineEnergyDraw(state, 'fridge', rules))) {
         let chilledCount = 0;
         for (const it of [...state.inventory, ...state.displayCase]) {
           if (it.isDrink && !it.chilled) {
@@ -877,39 +1254,45 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         if (chilledCount > 0) report.push(`❄️ 冷藏柜运行：${chilledCount} 瓶饮品已冰镇（价值 +20%）。`);
       }
 
-      if (state.ownedMachines.includes('moisture_farm') && spendEnergy(MACHINES.moisture_farm.energyPerNight)) {
+      if (state.ownedMachines.includes('moisture_farm') && spendEnergy(getMachineEnergyDraw(state, 'moisture_farm', rules))) {
         if (state.inventory.length < rules.INVENTORY_MAX_SLOTS) {
-          const water = createItem('water_ghost', nextId, { purity: 97.4, preInspected: true }, rules);
+          const qMod = getMachineModLevel(state, 'moisture_farm', 'quality');
+          const purity = qMod >= 2 ? 99.4 : (qMod === 1 ? 98.5 : 97.4);
+          const water = createItem(qMod >= 2 ? 'water_high' : 'water_ghost', nextId, { purity, preInspected: true }, rules);
           state.inventory.push(water);
-          report.push('💧 集湿机运行：冷凝产出 1 瓶幽灵滤芯水 (97.4%)。');
+          report.push(`💧 集湿机运行：冷凝产出 1 瓶 ${purity.toFixed(1)}% 水。`);
         }
       }
 
-      if (state.ownedMachines.includes('water_purifier') && spendEnergy(MACHINES.water_purifier.energyPerNight)) {
+      if (state.ownedMachines.includes('water_purifier') && spendEnergy(getMachineEnergyDraw(state, 'water_purifier', rules))) {
+        const cap = 2 + getMachineModLevel(state, 'water_purifier', 'performance') * 2;
+        const qMod = getMachineModLevel(state, 'water_purifier', 'quality');
         let upgraded = 0;
         for (const it of state.inventory) {
-          if (upgraded >= 2) break;
+          if (upgraded >= cap) break;
           if (it.isWater && it.purity < rules.WATER_PURITY_THRESHOLDS[5]) {
-            if (upgradeWaterPurity(it, rules)) {
+            if (upgradeWaterPurity(it, rules, qMod)) {
               upgraded += 1;
               state.stats.itemsPurified += 1;
             }
           }
         }
-        if (upgraded > 0) report.push(`🧪 净水器运行：${upgraded} 瓶水纯度晋升 1 级！`);
+        if (upgraded > 0) report.push(`🧪 净水器运行：${upgraded} 瓶水纯度晋升！`);
       }
 
-      if (state.ownedMachines.includes('furnace') && spendEnergy(MACHINES.furnace.energyPerNight)) {
+      if (state.ownedMachines.includes('furnace') && spendEnergy(getMachineEnergyDraw(state, 'furnace', rules))) {
         const scrapIdx = state.inventory.findIndex(it => it.isScrap);
         if (scrapIdx !== -1) {
           const [oldItem] = state.inventory.splice(scrapIdx, 1);
-          const chip = createItem('refined_chip', nextId, { preInspected: true }, rules);
-          state.inventory.push(chip);
-          report.push(`🔥 拆解熔炉运行：将「${oldItem.name}」精炼为「${chip.name}」！`);
+          const outCount = 1 + (getMachineModLevel(state, 'furnace', 'performance') > 0 ? 1 : 0);
+          for (let k = 0; k < outCount; k++) {
+            state.inventory.push(createItem('refined_chip', nextId, { preInspected: true }, rules));
+          }
+          report.push(`🔥 拆解熔炉运行：将「${oldItem.name}」熔炼为 ${outCount} 枚精炼神经芯片！`);
         }
       }
 
-      if (state.ownedMachines.includes('agewell') && spendEnergy(MACHINES.agewell.energyPerNight)) {
+      if (state.ownedMachines.includes('agewell') && spendEnergy(getMachineEnergyDraw(state, 'agewell', rules))) {
         let aged = 0;
         for (const it of state.inventory) {
           if (it.isWine && it.agedLevel < 3) {
@@ -921,15 +1304,32 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         if (aged > 0) report.push('🍷 陈酿机运行：1 瓶红酒完成陈化（价值 +25%）。');
       }
 
-      if (state.ownedMachines.includes('mirage_projector') && spendEnergy(MACHINES.mirage_projector.energyPerNight)) {
+      if (state.ownedMachines.includes('mirage_projector') && spendEnergy(getMachineEnergyDraw(state, 'mirage_projector', rules))) {
         powerSummary.mirageRan = true;
-        report.push('✨ 幻象投影仪蓄能完成：明日客流量 +2、客单预算 +15%。');
+        report.push('✨ 幻象投影仪蓄能完成：明日客流 +2、预算 +15%。');
       }
 
-      if (state.ownedMachines.includes('alarm') && spendEnergy(MACHINES.alarm.energyPerNight)) {
+      if (state.ownedMachines.includes('alarm') && spendEnergy(getMachineEnergyDraw(state, 'alarm', rules))) {
         powerSummary.alarmRan = true;
       }
       state.lastNightPowerSummary = powerSummary;
+
+      // 4b. Run ALL Extended Subsystems (Reactor, PowerBloc, Rats, Hydroponics, Fish Tank, Recycler, Deconstructor, Ammo Press, Vending Machine, Cartel Quota)
+      const subOutcome = runOvernightSubsystems(state, rng, spendEnergy, nextId, rules, report);
+      if (subOutcome.meltdown) {
+        state.phase = 'GAME_OVER';
+        state.endingId = 'meltdown_reactor';
+        state.nightlyReport = report;
+        events.push({ type: 'GAME_OVER', endingId: state.endingId });
+        return { state, events };
+      }
+      if (subOutcome.cartelHit) {
+        state.phase = 'GAME_OVER';
+        state.endingId = 'cartel_hit';
+        state.nightlyReport = report;
+        events.push({ type: 'GAME_OVER', endingId: state.endingId });
+        return { state, events };
+      }
 
       // 5. Heat Cooling (-18/night across ALL owned items, EV-005)
       let cooledItems = 0;
@@ -943,8 +1343,8 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         report.push(`🧊 赃物降温：${cooledItems} 件赃物热度下降 ${rules.HEAT_COOLING_PER_NIGHT} 点。`);
       }
 
-      // 6. Nightly Burglary Check (EV-013)
-      const isProtected = powerSummary.alarmRan || state.insuranceDays > 0 || state.factions.cartel >= 60;
+      // 6. Nightly Burglary Check (EV-013; Cartel contract protects while active, loses protection on Authorized Exit!)
+      const isProtected = powerSummary.alarmRan || state.insuranceDays > 0 || state.cartelContractActive;
       if (state.insuranceDays > 0) state.insuranceDays -= 1;
       if (isProtected) {
         state.uninsuredStreak = 0;
@@ -954,11 +1354,11 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         if (rng.chance(burglaryProb) && state.inventory.length > 0) {
           const victimIdx = Math.floor(rng.next() * state.inventory.length);
           const [stolen] = state.inventory.splice(victimIdx, 1);
-          report.push(`🚨 夜间失窃！因未装警报且无保险，窃贼偷走了「${stolen.name}」！`);
+          report.push(`🚨 夜间失窃！无警报且无保险，窃贼偷走了「${stolen.name}」！`);
         }
       }
 
-      // 7. Weekly Rent & Mortgage Settlement (EV-003, EV-004)
+      // 7. Weekly Rent & Mortgage Settlement
       if (state.day % rules.RENT_CYCLE_DAYS === 0) {
         if (!state.boughtOut) {
           if (state.credits >= state.rentAmount) {
@@ -966,17 +1366,16 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
             const growth = rules.RENT_GROWTH[state.difficulty] ?? rules.RENT_GROWTH.normal;
             const oldRent = state.rentAmount;
             state.rentAmount = Math.round(state.rentAmount * (1 + growth));
-            report.push(`🏠 第 ${state.day} 天房租已缴清 (-${oldRent} Cr)，下周房租上涨至 ${state.rentAmount} Cr。`);
+            report.push(`🏠 第 ${state.day} 天房租已缴清 (-${oldRent} Cr)，下周房租涨至 ${state.rentAmount} Cr。`);
           } else if (!state.rentGraceUsed) {
             state.rentGraceUsed = true;
             if (state.perk !== 'grit') addFactionRep(state, 'upperLevels', -10, rules);
-            report.push(`⚠️ 警告：无法缴清 ${state.rentAmount} Cr 房租！已消耗唯一一次宽限机会，下周必缴！`);
+            report.push(`⚠️ 警告：无法缴清 ${state.rentAmount} Cr 房租！已消耗唯一一次宽限机会！`);
           } else {
             state.phase = 'GAME_OVER';
             state.endingId = 'eviction_rent';
-            report.push(`☠️ 宽限期已用完仍无力缴租 (${state.rentAmount} Cr)，店铺被强制收回！`);
+            report.push(`☠️ 宽限期已用完仍无力缴租 (${state.rentAmount} Cr)，店铺被收回！`);
             state.nightlyReport = report;
-            log(report[report.length - 1]);
             events.push({ type: 'GAME_OVER', endingId: state.endingId });
             return { state, events };
           }
@@ -996,7 +1395,7 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
           } else {
             state.phase = 'GAME_OVER';
             state.endingId = 'mortgage_default';
-            report.push(`☠️ 按揭分期 (${due} Cr) 违约！高利贷强行接管店铺！`);
+            report.push(`☠️ 按揭分期 (${due} Cr) 违约！高利贷接管店铺！`);
             state.nightlyReport = report;
             events.push({ type: 'GAME_OVER', endingId: state.endingId });
             return { state, events };
@@ -1004,18 +1403,15 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
         }
       }
 
-      // Tick event duration
       if (state.activeEventDaysLeft > 0) {
         state.activeEventDaysLeft -= 1;
         if (state.activeEventDaysLeft === 0) state.activeEvent = null;
       }
 
-      // 8. Check terminal crime/faction before advancing day
       state.nightlyReport = report;
       checkTerminalConditions(state, events, rules);
       if (state.phase === 'GAME_OVER') return { state, events };
 
-      // 9. Advance to next morning
       state.day += 1;
       state.deedPrice = computeDeedPrice(state.day, state.difficulty, rules);
       state.phase = 'SETUP';
@@ -1032,13 +1428,21 @@ export function step(prevState, action, rng, extraRuleOverrides = null) {
 }
 
 /**
- * Extract canonical REA trace snapshot matching GAME.md "State that is compared".
+ * Extract canonical REA trace snapshot covering ALL core + full-replication subsystems.
  */
 export function extractTraceState(state) {
   const allItems = getAllOwnedItems(state);
   let maxItemHeat = 0;
   for (const it of allItems) {
     if (it.heat > maxItemHeat) maxItemHeat = it.heat;
+  }
+  let machineModuleCount = 0;
+  for (const mods of Object.values(state.machineModules || {})) {
+    machineModuleCount += (mods.quality || 0) + (mods.performance || 0) + (mods.efficiency || 0);
+  }
+  let exchangeSharesTotal = 0;
+  for (const q of Object.values(state.exchangeHoldings || {})) {
+    exchangeSharesTotal += q;
   }
   const current = state.queue[0] || null;
   return {
@@ -1050,11 +1454,14 @@ export function extractTraceState(state) {
     deedPrice: state.deedPrice,
     mortgageRemaining: state.mortgageRemaining,
     powerPaid: state.powerPaid,
+    powerServiceEnabled: state.powerServiceEnabled,
     batteryEnergy: state.batteryEnergy,
+    reactorIntegrity: state.reactorIntegrity,
     crimeValue: state.crimeValue,
     securityRecordCount: state.securityRecordCount,
     uninsuredStreak: state.uninsuredStreak,
     hasBusinessPermit: state.hasBusinessPermit,
+    hasFirearmsPermit: state.hasFirearmsPermit,
     scavengedLastNight: state.scavengedLastNight,
     activeEventId: state.activeEvent ? state.activeEvent.id : null,
     factions: {
@@ -1070,6 +1477,13 @@ export function extractTraceState(state) {
     smugglerBayCount: state.smugglerBay.length,
     maxItemHeat,
     ownedMachines: [...state.ownedMachines].sort(),
+    machineModuleCount,
+    wildFavor: state.wildFavor,
+    ratCount: state.ratFarm?.rats ?? 0,
+    hydroGrowthScore: state.hydroponics?.growthScore ?? 100,
+    fishCount: state.fishTank?.count ?? 0,
+    exchangeSharesTotal,
+    appraisalCompleted: Boolean(state.dailyAppraisal?.completed),
     queueRemaining: state.queue.length,
     currentCustomerRole: current ? current.role : null,
     currentOfferStatus: state.currentOfferStatus,

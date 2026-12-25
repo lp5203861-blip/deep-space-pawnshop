@@ -6,13 +6,19 @@ Original: Clean-room behavioral specification derived from public gameplay docum
 
 Because this cloud environment does not host the commercial Steam binary, the canonical harness (`scripts/record.mjs`) drives the reference pure-logic engine (`src/core/engine.mjs`) through 6 end-to-end deterministic scenarios using a seeded PRNG whose every draw is captured in `tape`. Each case in `games/deep-space-pawnshop/cases/*.json` stores `{ name, seed, config, tape, inputs, trace }`. A trace entry is the canonical state snapshot extracted by `extractTraceState(state)` after initial setup and after each input action.
 
-The 6 recorded cases cover:
+The 12 recorded cases cover the full 1.0 + Junker Update + Xmas Update feature surface:
 1. `case_01_week1_rent_survival` — Apprentice start, tool inspection, counterfeit detection, bidirectional haggling, display case stocking, and Day 7 rent payment + 5% escalation.
 2. `case_02_contraband_heat_cooling` — Stolen goods Heat cooling (`-18/night`), Smuggler's Bay hiding during Security Inspection, and instant arrest when placing contraband in the Display Case.
-3. `case_03_water_merchant_crisis` — Water Merchant start, 6-tier water purity classification, overnight Water Purifier + Moisture Farm + Fridge (`+20%` chilled drinks), and Water Crisis price spike.
+3. `case_03_water_merchant_crisis` — Water Merchant start, 6-tier water purity classification, overnight Water Purifier + Moisture Farm + Fridge (`+20%` chilled drinks), and Aug hazard encounter.
 4. `case_04_security_wanted_augs` — Wanted List bounty reporting (Odin = `300` cr), Fake Cop (dirty uniform) exposure via Call Security, Shady Officer bribery, and Aug Scanner (`25` energy) + hostile Aug defense.
-5. `case_05_scavenge_power_buyout` — Nightly Dumping Ground scavenging (and next-day customer penalty), unpaid power bill halting Recharger, Loan Shark Mortgage installments, Cash Buyout victory, and Phase 2 Underground Exchange ending.
-6. `case_06_loss_endings` — Rent eviction after grace period, Faction reputation `-100` collapse, and Security Arrest (`crimeValue >= 100`).
+5. `case_05_scavenge_power_buyout` — Junker scavenging traffic penalty, Recharger/Alarm overnight cycle, Cash Buyout victory, and Phase 2 Underground Exchange ending.
+6. `case_06_loss_endings` — Rent eviction after grace period on Rock Bottom / Hard difficulty.
+7. `case_07_rats_hydro_fish_dna` — Rat Ranching (feed/clean/breed/harvest), Hydroponic Kotton (water purity + mineral tabs), Aquaculture Electric Eels (`+8` energy/night), and DNA Manipulator (`+45%` gene boost).
+8. `case_08_chemistry_cartel_phanta` — Chemist start, Nightmare Cap `>50°C` overheat ruin, Dream Dust Lab Pure craft, Day 7 Sector 13 Cartel weekly quota stipend, and undiluted Toxic Phanta (`>75%`) shutdown ending.
+9. `case_09_junker_reactor_modules` — Efficiency Module (`floor(base - base * 16% / 100)`), Recycler & Deconstructor on Ruined Machines, and Makeshift Reactor `18/night` decay leading to `meltdown_reactor` ending.
+10. `case_10_crates_appraisal_exchange` — Supply Crate + Keycard opening, Certified Appraisal Board contract valuation, Underground Exchange live ticker buy/sell, and Vending Machine passive sales.
+11. `case_11_power_service_firearms` — End-of-day Power Service toggle OFF, Out-of-Stock Neon Sign seller filter, and Firearms Permit enabling legal Display Case gun display without arrest.
+12. `case_12_wild_favor_commercial_psu` — Joe Wild's Favor discount stacking, Power Line Hijack blackout immunity, PowerBloc adjacency charging, and Commercial PSU doubling charger output.
 
 ## State that is compared
 

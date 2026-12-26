@@ -209,33 +209,39 @@ export class Pawnshop3DWorkbench {
     this.container = containerEl;
 
     if (!this.renderer) {
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default' });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.15;
-      this.renderer.domElement.className = 'workbench-3d-canvas';
+      try {
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default' });
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.15;
+        this.renderer.domElement.className = 'workbench-3d-canvas';
 
-      this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-      this.controls.enableDamping = true;
-      this.controls.dampingFactor = 0.08;
-      this.controls.enablePan = false;
-      this.controls.minDistance = 1.25;
-      this.controls.maxDistance = 5.2;
-      this.controls.maxPolarAngle = Math.PI * 0.49;
-      this.controls.target.set(0, 0.52, 0);
-      this.controls.autoRotate = this.autoRotate;
-      this.controls.autoRotateSpeed = 1.6;
-      this.controls.update();
+        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.controls.dampingFactor = 0.08;
+        this.controls.enablePan = false;
+        this.controls.minDistance = 1.25;
+        this.controls.maxDistance = 5.2;
+        this.controls.maxPolarAngle = Math.PI * 0.49;
+        this.controls.target.set(0, 0.52, 0);
+        this.controls.autoRotate = this.autoRotate;
+        this.controls.autoRotateSpeed = 1.6;
+        this.controls.update();
 
-      this.controls.addEventListener('start', () => {
-        if (this.autoRotate) {
-          this.autoRotate = false;
-          this.controls.autoRotate = false;
-        }
-      });
+        this.controls.addEventListener('start', () => {
+          if (this.autoRotate) {
+            this.autoRotate = false;
+            this.controls.autoRotate = false;
+          }
+        });
 
-      this._bindPointerEvents(this.renderer.domElement);
+        this._bindPointerEvents(this.renderer.domElement);
+      } catch (err) {
+        console.warn('[3D Workbench] WebGL unavailable:', err);
+        containerEl.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#9d9382;font-size:12px;font-family:monospace;">WebGL 3D 视口在当前预览环境受限（2D 像素柜台与核心玩法仍可完整运行）</div>';
+        return;
+      }
     }
 
     if (this.renderer.domElement.parentNode !== containerEl) {

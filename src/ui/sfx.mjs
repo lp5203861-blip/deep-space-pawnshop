@@ -8,15 +8,19 @@ let muted = false;
 
 function getCtx() {
   if (muted || typeof window === 'undefined') return null;
-  if (!ctx) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-    ctx = new AudioCtx();
+  try {
+    if (!ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      ctx = new AudioCtx();
+    }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  } catch {
+    return null;
   }
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
-  return ctx;
 }
 
 function beep({ freq = 440, endFreq = null, duration = 0.08, type = 'square', gain = 0.06, delay = 0 }) {

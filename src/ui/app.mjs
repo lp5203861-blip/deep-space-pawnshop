@@ -22,11 +22,29 @@ import { sfx } from './sfx.mjs';
 const SAVE_PREFIX = 'dsp_rea_save_v2_slot_';
 const ACTIVE_SLOT_KEY = 'dsp_rea_active_slot_v2';
 
+const memStorage = new Map();
+const safeStorage = {
+  getItem(k) {
+    try {
+      return window.localStorage.getItem(k);
+    } catch {
+      return memStorage.has(k) ? memStorage.get(k) : null;
+    }
+  },
+  setItem(k, v) {
+    try {
+      window.localStorage.setItem(k, v);
+    } catch {
+      memStorage.set(k, String(v));
+    }
+  },
+};
+
 const workbench3d = new Pawnshop3DWorkbench();
 window.addEventListener('resize', () => workbench3d.resize());
 
 const ui = {
-  slot: Number(localStorage.getItem(ACTIVE_SLOT_KEY) || 1),
+  slot: Number(safeStorage.getItem(ACTIVE_SLOT_KEY) || 1),
   leftTab: 'inventory', // inventory | display | smuggler
   rightTab: 'machines', // machines | production | market | factions | buyout | logs
   machineFilter: 'all', // all | owned | power | bio | junker
@@ -101,8 +119,8 @@ function saveCurrentSlot() {
       inputs: session.inputs,
       state: session.state,
     };
-    localStorage.setItem(`${SAVE_PREFIX}${ui.slot}`, JSON.stringify(payload));
-    localStorage.setItem(ACTIVE_SLOT_KEY, String(ui.slot));
+    safeStorage.setItem(`${SAVE_PREFIX}${ui.slot}`, JSON.stringify(payload));
+    safeStorage.setItem(ACTIVE_SLOT_KEY, String(ui.slot));
   } catch {
     // Ignore storage quota issues in restricted environments
   }
@@ -110,7 +128,7 @@ function saveCurrentSlot() {
 
 function readSlotSummary(slotNum) {
   try {
-    const raw = localStorage.getItem(`${SAVE_PREFIX}${slotNum}`);
+    const raw = safeStorage.getItem(`${SAVE_PREFIX}${slotNum}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return {
@@ -133,7 +151,7 @@ function loadSlot(slotNum) {
   if (!summary) return false;
   const p = summary.raw;
   ui.slot = slotNum;
-  localStorage.setItem(ACTIVE_SLOT_KEY, String(slotNum));
+  safeStorage.setItem(ACTIVE_SLOT_KEY, String(slotNum));
   const rng = createContinuationRng(p.seed, p.tapeUsed || 0);
   session = {
     seed: p.seed,
